@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { qk } from '../../core/query';
 import { syncCounter } from '../counter/counter-sync';
+import { isComingSoon } from '../preferences/FeaturePreferences';
 import { syncStopwatch } from '../stopwatch/stopwatch-sync';
 import { finalizeMedalPeriods } from '../../core/data/medals-repo';
 import { Button, Text } from '../../ui/components';
@@ -29,7 +30,9 @@ export function OfflineStatus({ uid }: { uid: string | undefined }) {
       if (navigator.onLine === false || syncing.current) return;
       syncing.current = true;
       void syncCounter(uid, true).catch(() => {});
-      void syncStopwatch(uid, true).catch(() => {});
+      if (!isComingSoon('stopwatch')) {
+        void syncStopwatch(uid, true).catch(() => {});
+      }
       void (async () => {
         try {
           await synchronize(uid, qc);

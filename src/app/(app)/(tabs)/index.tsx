@@ -8,6 +8,7 @@ import {
   goalCurrent,
   goalMaxOnDate,
   goalsForScope,
+  isHabitScheduledOn,
   redistributeWeights,
 } from '../../../core/logic';
 import { useAuth } from '../../../features/auth/auth-provider';
@@ -17,7 +18,7 @@ import { useOptimisticLog } from '../../../features/calendar/useOptimisticLog';
 import { GoalRow } from '../../../features/goals/GoalRow';
 import { HorizonEditor, type SavePayload } from '../../../features/goals/HorizonEditor';
 import { useSaveGoals, useWorkspace, type GoalUpdate } from '../../../features/queries';
-import { Button, EmptyState, GearIcon, PlusIcon, Skeleton, Text } from '../../../ui/components';
+import { Button, EmptyState, GearIcon, PlusIcon, ProgressBar, Skeleton, Text } from '../../../ui/components';
 import { confirmAction } from '../../../ui/confirm';
 import { radius, spacing, timeframeColor, timeframeLabel } from '../../../ui/theme';
 import { useColors } from '../../../ui/theme-provider';
@@ -56,14 +57,17 @@ export default function HomeScreen() {
   }, [logs, goalIds]);
 
   const selectedGoals = goalsForScope(goals, scope, refDate);
+  const visibleGoals = selectedGoals.filter((goal) =>
+    isHabitScheduledOn(goal, refDate) || goalCurrent(goal, logs, refDate) > 0);
   // completed goals sink to the bottom (stable within groups)
-  const orderedGoals = [...selectedGoals].sort((a, b) => {
+  const orderedGoals = visibleGoals.sort((a, b) => {
     const da = goalCurrent(a, logs, refDate) >= a.target ? 1 : 0;
     const db = goalCurrent(b, logs, refDate) >= b.target ? 1 : 0;
     return da - db;
   });
   const writable = (g: Goal) => canLogOn(g, refDate, today);
-  const writableSelected = selectedGoals.filter(writable);
+  const writableSelected = visibleGoals.filter(writable);
+  const completed = visibleGoals.filter((goal) => goalCurrent(goal, logs, refDate) >= goal.target).length;
   const hasAnyGoals = goals.length > 0;
 
   // bulk actions only touch goals that are writable on this date (item 2)
@@ -89,7 +93,7 @@ export default function HomeScreen() {
   const submitHorizon = (payload: SavePayload) => saveGoals.mutate(payload, { onSuccess: closeEditor });
 
   const deleteGoal = async (goal: Goal) => {
-    if (!(await confirmAction(`Удалить цель «${goal.title}»?`))) return;
+    if (!(await confirmAction(`Удалить привычку «${goal.title}»?`))) return;
     // redistribute weight ONLY among goals active in the same period (item 7)
     const siblings = goalsForScope(goals, goal.timeframe, refDate).filter((x) => x.id !== goal.id);
     saveGoals.mutate({ updates: redistribute(siblings, goal.weight), creates: [], deletes: [goal.id] });
@@ -98,8 +102,10 @@ export default function HomeScreen() {
   return (
     <CalendarScaffold
       cal={cal}
+      compact
       navigationDisabled={editing || saveGoals.isPending}
       rings={rings}
+      emptyRings={{ day: scope === 'day' && visibleGoals.length === 0, week: false, month: false }}
       daysWithProgress={daysWithProgress}
       onSelectScope={(tf) => {
         cal.setScope(tf);
@@ -133,12 +139,14 @@ export default function HomeScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
             <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: timeframeColor[scope] }} />
             <Text variant="heading" style={{ flex: 1 }}>
-              Цели · {timeframeLabel[scope].toLowerCase()}
+              Привычки · {timeframeLabel[scope].toLowerCase()}
             </Text>
             {hasAnyGoals ? (
               <>
                 <Pressable
                   onPress={openEdit}
+                  accessibilityRole="button"
+                  accessibilityLabel="Настроить привычки"
                   hitSlop={6}
                   style={({ pressed }) => ({
                     width: 34,
@@ -176,13 +184,21 @@ export default function HomeScreen() {
           {!hasAnyGoals ? (
             <EmptyState
               emoji="🎯"
-              title="Поставь цели"
-              subtitle="Задай цели на день, неделю и месяц — кольца начнут заполняться."
-              ctaTitle="Поставить цели"
+              title="Первая привычка"
+              subtitle="Выбери расписание и отмечай прогресс по ходу дня."
+              ctaTitle="Добавить привычку"
               onCta={openAdd}
             />
           ) : (
             <View style={{ gap: spacing.md }}>
+              {visibleGoals.length > 0 ? (
+                <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'center' }}>
+                  <Text variant="caption" tone="muted">Выполнено {completed} из {visibleGoals.length}</Text>
+                  <View style={{ flex: 1 }}>
+                    <ProgressBar progress={completed / visibleGoals.length} color={c.accent} />
+                  </View>
+                </View>
+              ) : null}
               {orderedGoals.map((g) => (
                 <GoalRow
                   key={g.id}
@@ -195,9 +211,9 @@ export default function HomeScreen() {
                 />
               ))}
 
-              {selectedGoals.length === 0 ? (
+              {visibleGoals.length === 0 ? (
                 <Text variant="body" tone="muted">
-                  На «{timeframeLabel[scope].toLowerCase()}» целей нет.
+                  На выбранный период привычек нет.
                 </Text>
               ) : null}
 
@@ -205,10 +221,12 @@ export default function HomeScreen() {
               {writableSelected.length > 0 ? (
                 <View style={{ flexDirection: 'row', gap: spacing.md }}>
                   <View style={{ flex: 1 }}>
-                    <Button title="Выполнить всё" variant="secondary" onPress={fillAll} />
+                    <Button title="Выполнить всё" variant="secondary" size="md"
+                      style={{ paddingHorizontal: spacing.sm }} onPress={fillAll} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Button title="Очистить" variant="ghost" onPress={clearAll} />
+                    <Button title="Очистить" variant="ghost" size="md"
+                      style={{ paddingHorizontal: spacing.sm }} onPress={clearAll} />
                   </View>
                 </View>
               ) : null}

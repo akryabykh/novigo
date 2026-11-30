@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Image, Platform, Pressable, Switch, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 
 import { deleteAvatar, getAvatarUrl, uploadAvatar } from '../../../core/data/avatar-repo';
 import { nameSchema, passwordSchema } from '../../../core/validation';
 import { useAuth } from '../../../features/auth/auth-provider';
 import { useProfile, useUpdateNames } from '../../../features/queries';
-import { FEATURE_TABS, FEATURE_TAB_LABELS, useFeaturePreferences, type FeatureTab } from '../../../features/preferences/FeaturePreferences';
+import { FEATURE_TABS, FEATURE_TAB_LABELS, UPCOMING_TABS, useFeaturePreferences, type FeatureTab } from '../../../features/preferences/FeaturePreferences';
 import { prepareAvatar } from '../../../features/profile/avatar-image';
 import { StatisticsContent } from '../../../features/statistics/StatisticsContent';
 import {
@@ -29,6 +30,7 @@ const THEME_SEGMENTS: { value: ThemePreference; label: string }[] = [
 
 export default function ProfileScreen() {
   const c = useColors();
+  const router = useRouter();
   const { preference, setPreference } = useTheme();
   const { user, signOut, updatePassword } = useAuth();
   const uid = user?.id;
@@ -252,7 +254,18 @@ export default function ProfileScreen() {
         </View>
       </Card>
 
-      {/* appearance */}
+      <Text variant="heading">Инструменты</Text>
+      <Card style={{ gap: spacing.sm }}>
+        <Button title="Открыть счётчик" variant="secondary" size="md"
+          onPress={() => router.push('/(app)/(tabs)/counter')} />
+        {UPCOMING_TABS.map((tab) => (
+          <View key={tab} style={{ minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text variant="label">{FEATURE_TAB_LABELS[tab]}</Text>
+            <Text variant="caption" tone="muted">Скоро</Text>
+          </View>
+        ))}
+      </Card>
+
       <Text variant="heading">Нижняя панель</Text>
       <Card>
         <View style={{ gap: spacing.md }}>

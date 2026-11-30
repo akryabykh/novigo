@@ -32,6 +32,8 @@ export interface NewGoal {
   startDate: string;
   endDate: string | null;
   tag?: Goal['tag'];
+  weekdayMask?: Goal['weekdayMask'];
+  unit?: Goal['unit'];
 }
 
 /** Patch shape for an existing goal (kind & timeframe are immutable after creation). */
@@ -42,6 +44,8 @@ export interface GoalPatch {
   weight: number;
   endDate: string | null;
   tag?: Goal['tag'];
+  weekdayMask?: Goal['weekdayMask'];
+  unit?: Goal['unit'];
 }
 
 export interface SaveHorizonInput {
@@ -58,24 +62,8 @@ export interface SaveHorizonInput {
  */
 export async function saveHorizon(input: SaveHorizonInput): Promise<void> {
   const { error } = await supabase.rpc('save_horizon', {
-    p_updates: input.updates.map((u) => ({
-      id: u.id,
-      title: u.title,
-      target: u.target,
-      weight: u.weight,
-      endDate: u.endDate,
-      ...(u.tag !== undefined ? { tag: u.tag } : {}),
-    })),
-    p_creates: input.creates.map((c) => ({
-      kind: c.kind,
-      title: c.title,
-      timeframe: c.timeframe,
-      target: c.target,
-      weight: c.weight,
-      startDate: c.startDate,
-      endDate: c.endDate,
-      tag: c.tag ?? null,
-    })),
+    p_updates: input.updates,
+    p_creates: input.creates,
     p_deletes: input.deletes,
   });
   if (error) throw error;

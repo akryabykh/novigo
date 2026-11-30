@@ -311,19 +311,27 @@ export async function resolveOfflineConflict(uid: string, choice: 'mine' | 'serv
         const desired = record.workspace ? applyOperation(record.workspace, op).goals : [];
         const touched = new Set([...op.input.updates.map((g) => g.id), ...op.input.creates.map((g) => g.id!)]);
         const localGoals = desired.filter((g) => touched.has(g.id));
-        const selectedRemote = goalsForScope(remote.goals.filter((g) => g.kind === op.kind), op.timeframe, op.refDate);
         const remoteIds = new Set(remote.goals.map((g) => g.id));
-        const desiredIds = new Set(localGoals.map((g) => g.id));
+        const localIds = new Set(localGoals.map((g) => g.id));
+        const originalUpdates = new Map(op.input.updates.map((patch) => [patch.id, patch]));
+        const deletes = op.input.deletes.filter((id) => remoteIds.has(id));
+        // The habits editor saves the complete period. Task actions save
+        // individual items and must preserve tasks added on another device.
+        if (op.kind === 'goal') {
+          const selectedRemote = goalsForScope(remote.goals.filter((g) => g.kind === 'goal'), op.timeframe, op.refDate);
+          deletes.push(...selectedRemote.filter((g) => !localIds.has(g.id)).map((g) => g.id));
+        }
         const input: SaveHorizonInput = {
-          updates: localGoals.filter((g) => remoteIds.has(g.id)).map((g) => ({
-            id: g.id, title: g.title, target: g.target, weight: g.weight, endDate: g.endDate, tag: g.tag ?? null,
-          })),
+          updates: localGoals.filter((g) => remoteIds.has(g.id)).map((g) =>
+            originalUpdates.get(g.id) ?? {
+              id: g.id, title: g.title, target: g.target, weight: g.weight, endDate: g.endDate,
+            }),
           creates: localGoals.filter((g) => !remoteIds.has(g.id)).map((g) => ({
             id: g.id, kind: g.kind, timeframe: g.timeframe, title: g.title, target: g.target,
-            weight: g.weight, startDate: g.startDate, endDate: g.endDate, tag: g.tag ?? null,
+            weight: g.weight, startDate: g.startDate, endDate: g.endDate,
+            tag: g.tag, weekdayMask: g.weekdayMask, unit: g.unit,
           })),
-          deletes: [...new Set([...selectedRemote.filter((g) => !desiredIds.has(g.id)).map((g) => g.id),
-            ...op.input.deletes.filter((id) => remoteIds.has(id))])],
+          deletes: [...new Set(deletes)],
         };
         return { ...op, input, expectedRevision: remote.revisions?.[revisionKey(op.kind, op.timeframe)] ?? 0 };
       }

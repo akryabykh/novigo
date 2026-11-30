@@ -38,6 +38,10 @@ function nextPeriod(start: string, timeframe: Timeframe): string {
 
 /** A planned empty rest day pauses a daily run; other empty or missing periods break it. */
 export function bestStreak(results: MedalPeriodResult[], timeframe: Timeframe): number {
+  return streaks(results, timeframe).best;
+}
+
+function streaks(results: MedalPeriodResult[], timeframe: Timeframe) {
   const ordered = results.filter((result) => result.timeframe === timeframe)
     .sort((a, b) => a.periodStart.localeCompare(b.periodStart));
   let best = 0;
@@ -53,7 +57,17 @@ export function bestStreak(results: MedalPeriodResult[], timeframe: Timeframe): 
     best = Math.max(best, streak);
     previous = period.periodStart;
   }
-  return best;
+  return { best, streak, previous };
+}
+
+export function nextDailyMedal(results: MedalPeriodResult[], today: string) {
+  const { best, streak, previous } = streaks(results.filter((result) => result.periodEnd < today), 'day');
+  const { silver, gold } = MEDAL_THRESHOLDS.day;
+  const current = previous === addDays(today, -1) ? streak : 0;
+  if (best >= gold) return null;
+  if (best >= silver) return { tier: 'gold' as const, remaining: gold - current };
+  if (best >= 1) return { tier: 'silver' as const, remaining: silver - current };
+  return { tier: 'bronze' as const, remaining: 1 };
 }
 
 export function monthlyStats(results: MedalPeriodResult[], date: string) {

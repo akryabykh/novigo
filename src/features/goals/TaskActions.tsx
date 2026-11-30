@@ -13,7 +13,7 @@ import { TaskTagPicker } from './TaskTagPicker';
 
 const PERIODS: Timeframe[] = ['day', 'week', 'month'];
 
-export function TaskActions({ task, refDate, locked = false, saving, error, onClose, onEdit, onDelete, onMove, onCopy }: {
+export function TaskActions({ task, refDate, locked = false, saving, error, onClose, onEdit, onDelete, onMove, onCopy, onCopyTomorrow }: {
   task: Goal;
   refDate: string;
   locked?: boolean;
@@ -24,6 +24,7 @@ export function TaskActions({ task, refDate, locked = false, saving, error, onCl
   onDelete: () => void;
   onMove: (input: TaskMoveInput) => void;
   onCopy?: () => void;
+  onCopyTomorrow?: () => void;
 }) {
   const c = useColors();
   const [mode, setMode] = useState<'menu' | 'edit' | 'move' | 'date'>('menu');
@@ -63,6 +64,8 @@ export function TaskActions({ task, refDate, locked = false, saving, error, onCl
                   <Button title="Перенести задачу" variant="secondary" onPress={() => setMode('move')} disabled={saving} />
                 </>
               )}
+              {onCopyTomorrow ? <Button title="Скопировать на завтра" variant="secondary"
+                onPress={onCopyTomorrow} disabled={saving} /> : null}
               <Button title="Удалить задачу" variant="danger" onPress={onDelete} disabled={saving} />
             </>
           ) : mode === 'edit' ? (

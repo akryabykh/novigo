@@ -6,13 +6,14 @@ import { Pressable, View } from 'react-native';
 
 import type { NewGoal } from '../../core/data';
 import type { Goal, GoalKind, Timeframe } from '../../core/domain';
-import { addDays, equalWeights, periodRange, redistributeWeights, validateWeights } from '../../core/logic';
+import { addDays, equalWeights, periodRange, redistributeWeights, validateWeights, weekdayMon0 } from '../../core/logic';
+import { WEEKDAYS_SHORT } from '../calendar/format';
 import type { GoalUpdate } from '../queries';
 import { Button, Card, Input, ProgressBar, Text, TrashIcon } from '../../ui/components';
 import { radius, spacing, timeframeColor, timeframeLabel } from '../../ui/theme';
 import { useColors } from '../../ui/theme-provider';
 
-import { isRealDate, parseWeight } from './editor-validation';
+import { isRealDate, parseDecimal, parseWeight } from './editor-validation';
 import { TaskTagPicker } from './TaskTagPicker';
 
 interface Row {
@@ -24,6 +25,8 @@ interface Row {
   startDate: string;
   endDate: string | null;
   tag: Goal['tag'];
+  weekdayMask: number | null;
+  unit: string;
 }
 
 const MONTHS_GEN = [
@@ -51,9 +54,9 @@ const blankRow = (start: string): Row => ({
   startDate: start,
   endDate: null,
   tag: null,
+  weekdayMask: null,
+  unit: '',
 });
-// Кол-во ограничено 1–9; всё вне диапазона (старые данные) приводим к 1.
-const clampCount = (n: number): number => (Number.isInteger(n) && n >= 1 && n <= 9 ? n : 1);
 
 // Разложить веса поровну по строкам (единый helper, сумма = ровно 100).
 function equalizeRows(list: Row[]): Row[] {
@@ -73,11 +76,13 @@ const fromGoal = (g: Goal): Row => ({
   key: g.id,
   id: g.id,
   title: g.title,
-  target: String(clampCount(g.target)),
+  target: String(g.target),
   weight: String(g.weight),
   startDate: g.startDate,
   endDate: g.endDate,
   tag: g.tag ?? null,
+  weekdayMask: g.weekdayMask ?? null,
+  unit: g.unit ?? '',
 });
 
 export interface SavePayload {
@@ -139,17 +144,19 @@ export function HorizonEditor({
   const save = () => {
     if (saving) return;
     setError(null);
-    if (rows.length === 0) return setError('Добавь хотя бы одну цель');
+    if (rows.length === 0) return setError(isTask ? 'Добавь хотя бы одну задачу' : 'Добавь хотя бы одну привычку');
     const parsed = rows.map((r) => ({
       row: r,
       title: r.title.trim(),
-      target: parseFloat(r.target),
+      target: parseDecimal(r.target),
       weight: parseWeight(r.weight),
     }));
     for (const p of parsed) {
-      if (!p.title) return setError(isTask ? 'У каждой задачи должно быть название' : 'У каждой цели должно быть название');
+      if (!p.title) return setError(isTask ? 'У каждой задачи должно быть название' : 'У каждой привычки должно быть название');
       if (!isTask && (!Number.isFinite(p.target) || p.target <= 0))
         return setError(`Кол-во (> 0) для «${p.title || '—'}»`);
+      if (!isTask && scope === 'day' && p.row.weekdayMask === 0)
+        return setError(`Выбери дни недели для «${p.title}»`);
       if (!isTask && (!Number.isFinite(p.weight) || p.weight < 0 || p.weight > 100))
         return setError('Вес должен быть числом от 0 до 100');
       if (p.row.endDate) {
@@ -168,10 +175,14 @@ export function HorizonEditor({
       const target = isTask ? 1 : p.target;
       const weight = isTask ? taskWeights[i] : p.weight;
       const endDate = isTask && !p.row.id ? taskEnd(p.row.startDate) : p.row.endDate;
-      if (p.row.id) updates.push({ id: p.row.id, title: p.title, target, weight, endDate, ...(isTask ? { tag: p.row.tag ?? null } : {}) });
+      const details = isTask ? { tag: p.row.tag ?? null } : {
+        unit: p.row.unit.trim() || null,
+        ...(scope === 'day' ? { weekdayMask: p.row.weekdayMask === 127 ? null : p.row.weekdayMask } : {}),
+      };
+      if (p.row.id) updates.push({ id: p.row.id, title: p.title, target, weight, endDate, ...details });
       else
         creates.push({ kind, title: p.title, timeframe: scope, target, weight, startDate: p.row.startDate, endDate,
-          ...(isTask ? { tag: p.row.tag ?? null } : {}) });
+          ...details });
     });
     const keptIds = new Set(rows.map((r) => r.id).filter(Boolean) as string[]);
     const deletes = originalIds.filter((id) => !keptIds.has(id));
@@ -204,7 +215,7 @@ export function HorizonEditor({
               justifyContent: 'center',
             }}>
             <Text variant="label" style={{ color }}>
-              ＋ Ещё {isTask ? 'задача' : 'цель'}
+              ＋ Ещё {isTask ? 'задача' : 'привычка'}
             </Text>
           </Pressable>
           {!isTask && rows.length > 1 ? (
@@ -235,7 +246,7 @@ export function HorizonEditor({
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
         <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: color }} />
         <Text variant="heading" style={{ flex: 1 }}>
-          {isTask ? 'Задачи' : 'Цели'} · {timeframeLabel[scope].toLowerCase()}
+          {isTask ? 'Задачи' : 'Привычки'} · {timeframeLabel[scope].toLowerCase()}
         </Text>
         {!isTask ? (
           <Text
@@ -256,7 +267,7 @@ export function HorizonEditor({
           ? scope === 'day'
             ? `Задача на этот день (${fmtDay(newStart)}).`
             : `Задачи только на ${scope === 'week' ? 'эту неделю' : 'этот месяц'} (с ${fmtDay(newStart)}).`
-          : `Новые цели начнутся с ${fmtDay(defaultStart)} — навсегда или до выбранной даты.`}
+          : `Новые привычки начнутся с ${fmtDay(defaultStart)}.`}
       </Text>
 
       {rows.map((r) => (
@@ -269,7 +280,7 @@ export function HorizonEditor({
                   editable={!saving}
                   value={r.title}
                   onChangeText={(t) => update(r.key, { title: t })}
-                  placeholder={isTask ? 'Название задачи' : 'Название цели'}
+                  placeholder={isTask ? 'Название задачи' : 'Название привычки'}
                 />
               </View>
               <Pressable
@@ -283,15 +294,39 @@ export function HorizonEditor({
 
             {isTask ? <TaskTagPicker value={r.tag ?? null} onChange={(tag) => update(r.key, { tag })} disabled={saving} /> : null}
 
-            {/* row 2 (goals only): кол-во + вес % + период. tasks are checkbox-only. */}
+            {!isTask ? (
+              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                <View style={{ flex: 1 }}>
+                  <Input label="Количество" value={r.target} editable={!saving} keyboardType="decimal-pad"
+                    onChangeText={(target) => update(r.key, { target })} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Input label="Ед. измерения" value={r.unit} editable={!saving} maxLength={24}
+                    placeholder="Например, л" onChangeText={(unit) => update(r.key, { unit })} />
+                </View>
+              </View>
+            ) : null}
+            {!isTask && scope === 'day' ? (
+              <View style={{ gap: spacing.sm }}>
+                <Text variant="label">Расписание</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
+                  <Chip disabled={saving} label="Каждый день" active={r.weekdayMask === null} color={color}
+                    onPress={() => update(r.key, { weekdayMask: null })} />
+                  <Chip disabled={saving} label="По дням недели" active={r.weekdayMask !== null} color={color}
+                    onPress={() => { if (r.weekdayMask === null) update(r.key, { weekdayMask: 1 << weekdayMon0(r.startDate) }); }} />
+                </View>
+                {r.weekdayMask !== null ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
+                    {WEEKDAYS_SHORT.map((day, index) => (
+                      <Chip key={day} disabled={saving} label={day} active={Boolean(r.weekdayMask! & (1 << index))}
+                        color={color} onPress={() => update(r.key, { weekdayMask: r.weekdayMask! ^ (1 << index) })} />
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
             {!isTask ? (
               <View style={{ flexDirection: 'row', alignItems: 'flex-start', flexWrap: 'wrap', gap: spacing.sm }}>
-                <NumberPicker
-                  disabled={saving}
-                  value={parseInt(r.target, 10) || 1}
-                  color={color}
-                  onChange={(n) => update(r.key, { target: String(n) })}
-                />
                 <View style={{ width: 92 }}>
                   <Input
                     editable={!saving}
@@ -332,87 +367,6 @@ export function HorizonEditor({
         </Card>
       ))}
 
-    </View>
-  );
-}
-
-function NumberPicker({
-  value,
-  color,
-  onChange,
-  disabled,
-}: {
-  value: number;
-  disabled?: boolean;
-  color: string;
-  onChange: (n: number) => void;
-}) {
-  const c = useColors();
-  const [open, setOpen] = useState(false);
-  const nums = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-  const shown = nums.includes(value) ? value : 1;
-  return (
-    <View>
-      <Pressable
-        disabled={disabled}
-        onPress={() => setOpen((o) => !o)}
-        style={{
-          height: 44,
-          paddingHorizontal: spacing.md,
-          borderRadius: radius.md,
-          borderWidth: 1.5,
-          borderColor: open ? color : c.border,
-          backgroundColor: c.surface,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 6,
-        }}>
-        <Text variant="label" tone="muted">
-          Кол-во
-        </Text>
-        <Text variant="label" style={{ color: c.text }}>
-          {shown}
-        </Text>
-        <Text variant="caption" tone="faint">
-          ▾
-        </Text>
-      </Pressable>
-      {open ? (
-        <View
-          style={{
-            marginTop: 6,
-            width: 120,
-            borderWidth: 1.5,
-            borderColor: c.border,
-            borderRadius: radius.md,
-            backgroundColor: c.surface,
-            overflow: 'hidden',
-          }}>
-          {nums.map((n, idx) => {
-            const active = n === shown;
-            return (
-              <Pressable
-                key={n}
-                disabled={disabled}
-                onPress={() => {
-                  onChange(n);
-                  setOpen(false);
-                }}
-                style={{
-                  paddingVertical: 10,
-                  paddingHorizontal: spacing.md,
-                  backgroundColor: active ? c.surfaceAlt : 'transparent',
-                  borderTopWidth: idx ? 1 : 0,
-                  borderTopColor: c.border,
-                }}>
-                <Text variant="label" style={{ color: active ? color : c.text }}>
-                  {n}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
     </View>
   );
 }

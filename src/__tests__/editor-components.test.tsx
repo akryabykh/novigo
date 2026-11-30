@@ -4,6 +4,7 @@ import { act, create } from 'react-test-renderer';
 import { CalendarScaffold } from '../features/calendar/CalendarScaffold';
 import { DayWheel } from '../features/calendar/DayWheel';
 import { HorizonEditor } from '../features/goals/HorizonEditor';
+import { QuickTask } from '../features/goals/QuickTask';
 import { isRealDate, parseWeight } from '../features/goals/editor-validation';
 import type { Goal, Timeframe } from '../core/domain';
 import { Text } from '../ui/components';
@@ -12,7 +13,9 @@ jest.mock('react-native', () => ({ View: 'View', Pressable: 'Pressable', ScrollV
   PanResponder: { create: (handlers: object) => ({ panHandlers: handlers }) } }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
 jest.mock('../ui/theme-provider', () => ({ useColors: () => ({}) }));
-jest.mock('../ui/components', () => ({ Button: 'Button', Card: 'Card', Input: 'Input', ProgressBar: 'ProgressBar', Text: 'Text', TrashIcon: 'TrashIcon', ProgressRing: 'ProgressRing', EmptyState: 'EmptyState' }));
+jest.mock('../ui/components', () => ({ Button: 'Button', Card: 'Card', Input: 'Input', ProgressBar: 'ProgressBar', Text: 'Text', TrashIcon: 'TrashIcon', ProgressRing: 'ProgressRing', EmptyState: 'EmptyState', SegmentedControl: 'SegmentedControl' }));
+const mockSaveQuickTask = jest.fn();
+jest.mock('../features/queries', () => ({ useSaveGoals: () => ({ mutate: mockSaveQuickTask, isPending: false }) }));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const goal = (id: string): Goal => ({ id, title: id, kind: 'goal', timeframe: 'day', target: 1, weight: 100, startDate: '2026-09-26', endDate: null } as Goal);
 const singlePeriodTaskCases: [Timeframe, string, string, string][] = [
@@ -57,6 +60,29 @@ describe('editor safety', () => {
     await act(async () => { tags[3].props.onPress(); });
     await act(async () => { tree.root.findAllByType('Button')[0].props.onPress(); });
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ creates: [expect.objectContaining({ tag: 'home' })] }));
+    await act(async () => { tree.unmount(); });
+  });
+  test('quick task saves from its title alone and details can select a different period', async () => {
+    const onSaved = jest.fn();
+    const props = { uid: 'qa', tasks: [], today: '2026-10-09', date: '2026-10-09', scope: 'day' as const,
+      onClose: jest.fn(), onSaved };
+    let tree: any;
+    await act(async () => { tree = create(<QuickTask {...props} />); });
+    expect(tree.root.findAllByType('Input')).toHaveLength(1);
+    await act(async () => { tree.root.findByType('Input').props.onChangeText('  Позвонить  '); });
+    await act(async () => { tree.root.findByType('Input').props.onSubmitEditing(); });
+    expect(mockSaveQuickTask).toHaveBeenLastCalledWith(expect.objectContaining({ creates: [
+      expect.objectContaining({ title: 'Позвонить', timeframe: 'day', startDate: '2026-10-09', endDate: '2026-10-09' }),
+    ] }), expect.anything());
+    const details = tree.root.findAllByType('Button').find((b: any) => b.props.title === 'Период и тег');
+    await act(async () => { details.props.onPress(); });
+    await act(async () => { tree.root.findByType('SegmentedControl').props.onChange('week'); });
+    await act(async () => { tree.root.findAllByType('Input')[1].props.onChangeText('2026-10-14'); });
+    const options = tree.root.findAllByType('Button').find((b: any) => b.props.title === 'Добавить задачу');
+    await act(async () => { options.props.onPress(); });
+    expect(mockSaveQuickTask).toHaveBeenLastCalledWith(expect.objectContaining({ creates: [
+      expect.objectContaining({ title: 'Позвонить', timeframe: 'week', startDate: '2026-10-12', endDate: '2026-10-18' }),
+    ] }), expect.anything());
     await act(async () => { tree.unmount(); });
   });
   test('changing live input data cannot delete IDs outside the original editing snapshot', async () => {

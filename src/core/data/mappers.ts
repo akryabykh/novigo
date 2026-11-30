@@ -22,6 +22,8 @@ export interface GoalRow {
   start_date: string;
   end_date: string | null;
   tag?: Goal['tag'];
+  weekday_mask?: Goal['weekdayMask'];
+  unit?: Goal['unit'];
 }
 export interface DailyLogRow {
   id: string;
@@ -60,6 +62,8 @@ export const toGoal = (r: GoalRow): Goal => ({
   startDate: r.start_date,
   endDate: r.end_date,
   tag: r.tag ?? null,
+  weekdayMask: r.weekday_mask ?? null,
+  unit: r.unit ?? null,
 });
 
 export const toDailyLog = (r: DailyLogRow): DailyLog => ({

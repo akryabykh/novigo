@@ -4,6 +4,8 @@ import { Pressable, View } from 'react-native';
 import { goalsForScope, TIMEFRAMES, type Goal } from '../../../core/logic';
 import { todayISO } from '../../../core/logic';
 import { useAuth } from '../../../features/auth/auth-provider';
+import { ComingSoonScreen } from '../../../features/preferences/ComingSoonScreen';
+import { isComingSoon } from '../../../features/preferences/FeaturePreferences';
 import { useWorkspace } from '../../../features/queries';
 import { changeStopwatch, elapsedMs, finishSession, formatDuration, pauseSession, readStopwatch, startSession,
   type StopwatchRecord } from '../../../features/stopwatch/stopwatch-store';
@@ -21,6 +23,9 @@ const dateLabel = (iso: string) => new Intl.DateTimeFormat('ru-RU', {
 export default function StopwatchScreen() {
   const { user } = useAuth();
   const uid = user?.id;
+  if (isComingSoon('stopwatch')) {
+    return <ComingSoonScreen feature="stopwatch" />;
+  }
   return <StopwatchContent key={uid ?? 'guest'} uid={uid} />;
 }
 

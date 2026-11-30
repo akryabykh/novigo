@@ -1,21 +1,21 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
 import type { Timeframe } from '../../core/domain';
-import { finalizeMedalPeriods, listMedalResults } from '../../core/data/medals-repo';
+import { finalizeMedalPeriods } from '../../core/data/medals-repo';
 import { todayISO } from '../../core/logic';
 import { qk } from '../../core/query';
 import { useAuth } from '../../features/auth/auth-provider';
 import { addMonths } from '../../features/calendar/format';
 import { readOffline } from '../../features/offline/store';
-import { bestStreak, isPerfectPeriod, medalTier, MEDAL_THRESHOLDS, monthlyStats, type MedalPeriodResult } from '../../features/statistics/logic';
+import { bestStreak, isPerfectPeriod, medalTier, MEDAL_THRESHOLDS, monthlyStats } from '../../features/statistics/logic';
 import { medalAssets } from '../../features/statistics/medal-assets';
 import { Button, Card, Text } from '../../ui/components';
 import { radius, spacing } from '../../ui/theme';
 import { useColors } from '../../ui/theme-provider';
+import { useMedalResults } from './useMedalResults';
 
 const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
   'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
@@ -25,37 +25,13 @@ const MEDALS: { timeframe: Timeframe; label: string; roman: string }[] = [
   { timeframe: 'month', label: 'Месяцы подряд', roman: 'XXX' },
 ];
 
-async function cachedResults(uid: string): Promise<MedalPeriodResult[]> {
-  const key = `novigo.medals.${uid}`;
-  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
-    const raw = await AsyncStorage.getItem(key);
-    return raw ? JSON.parse(raw) as MedalPeriodResult[] : [];
-  }
-  try {
-    const results = await listMedalResults(uid);
-    await AsyncStorage.setItem(key, JSON.stringify(results));
-    return results;
-  } catch (error) {
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
-      const raw = await AsyncStorage.getItem(key);
-      if (raw) return JSON.parse(raw) as MedalPeriodResult[];
-    }
-    throw error;
-  }
-}
-
 export function StatisticsContent() {
   const c = useColors();
   const { user } = useAuth();
   const uid = user?.id;
   const qc = useQueryClient();
   const [selectedMonth, setSelectedMonth] = useState(() => todayISO().slice(0, 7) + '-01');
-  const query = useQuery({
-    queryKey: qk.medals(uid ?? 'anon'),
-    queryFn: () => cachedResults(uid!),
-    networkMode: 'always',
-    enabled: !!uid,
-  });
+  const query = useMedalResults(uid);
 
   useEffect(() => {
     if (!uid) return;

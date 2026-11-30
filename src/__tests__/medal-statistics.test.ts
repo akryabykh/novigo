@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { bestStreak, isPerfectPeriod, medalTier, monthlyStats, type MedalPeriodResult } from '../features/statistics/logic';
+import { bestStreak, isPerfectPeriod, medalTier, monthlyStats, nextDailyMedal, type MedalPeriodResult } from '../features/statistics/logic';
 
 const period = (timeframe: MedalPeriodResult['timeframe'], start: string, end: string, completed: boolean): MedalPeriodResult => ({
   timeframe, periodStart: start, periodEnd: end, completed,
@@ -64,6 +64,15 @@ test('an empty planned rest day pauses the daily streak without counting as a co
   expect(monthlyStats(results, '2026-10-15')).toMatchObject({
     daysCompleted: 3, daysRest: 2, daysTotal: 29,
   });
+});
+
+test('next medal uses the earned tier and remaining days of the current run', () => {
+  const success = (date: string) => period('day', date, date, true);
+  const history = [success('2026-11-26'), success('2026-11-27'),
+    { ...period('day', '2026-11-28', '2026-11-28', false), restDay: true }, success('2026-11-29')];
+  expect(nextDailyMedal(history, '2026-11-29')).toEqual({ tier: 'silver', remaining: 5 });
+  expect(nextDailyMedal(history, '2026-11-30')).toEqual({ tier: 'silver', remaining: 4 });
+  expect(nextDailyMedal(history, '2026-12-02')).toEqual({ tier: 'silver', remaining: 7 });
 });
 
 test('80%-qualified periods count toward records while perfect remains separate', () => {
