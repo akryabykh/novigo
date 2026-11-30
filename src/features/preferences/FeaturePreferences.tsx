@@ -4,37 +4,43 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { useAuth } from '../auth/auth-provider';
 
 export type FeatureTab = 'tasks' | 'family' | 'goals' | 'counter' | 'stopwatch';
-export const FEATURE_TABS: FeatureTab[] = ['tasks', 'family', 'goals', 'counter', 'stopwatch'];
+export type AvailableTab = 'goals' | 'tasks' | 'counter';
+export type UpcomingTab = Exclude<FeatureTab, AvailableTab>;
+export const FEATURE_TABS: AvailableTab[] = ['goals', 'tasks', 'counter'];
+export const UPCOMING_TABS: UpcomingTab[] = ['family', 'stopwatch'];
+export function isAvailableTab(tab: unknown): tab is AvailableTab {
+  return FEATURE_TABS.some((feature) => feature === tab);
+}
+export function isComingSoon(tab: FeatureTab) {
+  return UPCOMING_TABS.some((feature) => feature === tab);
+}
 export const FEATURE_TAB_LABELS: Record<FeatureTab, string> = {
-  tasks: 'Задачи', family: 'Семья', goals: 'Цели', counter: 'Счётчик', stopwatch: 'Секундомер',
+  tasks: 'Задачи', family: 'Семья', goals: 'Привычки', counter: 'Счётчик', stopwatch: 'Секундомер',
 };
 
 type Preferences = { tabs: FeatureTab[] };
-const DEFAULTS: Preferences = { tabs: ['tasks', 'family', 'counter'] };
-
-function withFamilyTab(tabs: FeatureTab[]): FeatureTab[] {
-  // Only migrate the old default. A customized layout belongs to the user.
-  return tabs.length === 2 && tabs[0] === 'tasks' && tabs[1] === 'counter'
-    ? DEFAULTS.tabs
-    : tabs;
-}
+const DEFAULTS: Preferences = { tabs: ['goals', 'tasks'] };
 
 export function parseFeaturePreferences(raw: string | null): Preferences {
   if (!raw) return DEFAULTS;
   try {
     const stored = JSON.parse(raw) as { tabs?: unknown; showGoals?: unknown; version?: unknown };
     if (Array.isArray(stored.tabs)) {
+      // Drop the previous automatic layout, but keep available shortcuts in custom layouts.
+      const oldLayout = stored.tabs.join(',');
+      if (stored.version == null && (oldLayout === 'tasks,family,counter' ||
+        oldLayout === 'tasks,counter')) return DEFAULTS;
       const tabs = stored.tabs.filter((tab, index, all): tab is FeatureTab =>
-        FEATURE_TABS.includes(tab as FeatureTab) && all.indexOf(tab) === index).slice(0, 3);
-      if (tabs.length) return { tabs: stored.version === 2 ? tabs : withFamilyTab(tabs) };
+        isAvailableTab(tab) && all.indexOf(tab) === index).slice(0, 3);
+      if (tabs.length) return { tabs };
     }
     // Migrate the previous Goals toggle without hiding the existing tools.
-    return { tabs: stored.showGoals === true ? ['tasks', 'goals', 'counter'] : DEFAULTS.tabs };
+    return stored.showGoals === true ? { tabs: ['tasks', 'goals', 'counter'] } : DEFAULTS;
   } catch { return DEFAULTS; }
 }
 
-export function launchTab(tabs: FeatureTab[]): FeatureTab {
-  return tabs.includes('tasks') ? 'tasks' : tabs[0] ?? 'tasks';
+export function launchTab(tabs: FeatureTab[]): AvailableTab {
+  return tabs.includes('tasks') ? 'tasks' : tabs.find(isAvailableTab) ?? 'tasks';
 }
 const Context = createContext<{
   preferences: Preferences;
@@ -65,11 +71,11 @@ export function FeaturePreferencesProvider({ children }: { children: ReactNode }
     if (!uid) throw new Error('Войди в аккаунт');
     const tabs = next.tabs;
     if (tabs.length < 1 || tabs.length > 3 || new Set(tabs).size !== tabs.length ||
-      tabs.some((tab) => !FEATURE_TABS.includes(tab))) {
+      tabs.some((tab) => !isAvailableTab(tab))) {
       throw new Error('Выбери от одного до трёх разделов');
     }
     const merged = { tabs: [...tabs] };
-    await AsyncStorage.setItem(`novigo.preferences.${uid}`, JSON.stringify({ ...merged, version: 2 }));
+    await AsyncStorage.setItem(`novigo.preferences.${uid}`, JSON.stringify({ ...merged, version: 3 }));
     setLoaded({ uid, preferences: merged });
   };
 

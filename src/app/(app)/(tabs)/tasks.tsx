@@ -1,24 +1,27 @@
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import type { Goal, TaskTag } from '../../../core/domain';
+import type { Goal, TaskTag, Timeframe } from '../../../core/domain';
 import {
+  addDays,
   canLogOn,
   computeTaskRings,
   equalWeights,
   goalCurrent,
   goalsForScope,
   isPeriodEditable,
+  periodRange,
 } from '../../../core/logic';
 import { useAuth } from '../../../features/auth/auth-provider';
 import { CalendarScaffold } from '../../../features/calendar/CalendarScaffold';
 import { useCalendar } from '../../../features/calendar/useCalendar';
 import { useOptimisticLog } from '../../../features/calendar/useOptimisticLog';
-import { HorizonEditor, type SavePayload } from '../../../features/goals/HorizonEditor';
+import { QuickTask } from '../../../features/goals/QuickTask';
 import { TaskActions } from '../../../features/goals/TaskActions';
-import { copyTaskIntoPeriod, openTaskCounts } from '../../../features/goals/task-row-logic';
+import { copyTaskIntoPeriod, createTaskInPeriod, isTaskDone, openTaskCounts } from '../../../features/goals/task-row-logic';
 import { TaskRow } from '../../../features/goals/TaskRow';
 import { filterTasksByTag, TASK_TAGS } from '../../../features/goals/task-tags';
+import { DaySummary } from '../../../features/statistics/DaySummary';
 import { useMoveTask, useSaveGoals, useSetRestDay, useWorkspace, type GoalUpdate } from '../../../features/queries';
 import { Button, Card, EmptyState, PlusIcon, Skeleton, Text } from '../../../ui/components';
 import { confirmAction } from '../../../ui/confirm';
@@ -41,16 +44,17 @@ function PersonalTasksScreen() {
   const uid = user?.id;
   const cal = useCalendar();
   const { today, scope, refDate } = cal;
+  const tomorrow = addDays(today, 1);
 
   const { data: ws, isLoading, isError, refetch, isRefetching } = useWorkspace(uid);
   const { logValues, saveError, clearSaveError } = useOptimisticLog(uid);
   const saveGoals = useSaveGoals(uid, 'task', scope, refDate);
   const copyTask = useSaveGoals(uid, 'task', scope, today);
+  const copyTomorrow = useSaveGoals(uid, 'task', 'day', tomorrow);
   const moveTask = useMoveTask(uid);
   const restDay = useSetRestDay(uid);
 
   const [editing, setEditing] = useState(false);
-  const [addNew, setAddNew] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Goal | null>(null);
   const [tagFilter, setTagFilter] = useState<TaskTag | null | 'all'>('all');
 
@@ -82,19 +86,13 @@ function PersonalTasksScreen() {
   const writable = (t: Goal) => canLogOn(t, refDate, today);
   const hasAnyTasks = tasks.length > 0;
 
-  const closeEditor = () => {
-    setEditing(false);
-    setAddNew(false);
+  const showPeriod = (period: Timeframe, date: string) => {
+    const range = periodRange(period, date);
+    cal.setScope(period);
+    cal.setRefDate(date > today && range.start <= today && today <= range.end ? today : date);
   };
-  const openAdd = () => {
-    if (saveGoals.isPending) return;
-    saveGoals.reset();
-    setAddNew(true);
-    setEditing(true);
-  };
-  const submitHorizon = (payload: SavePayload) => saveGoals.mutate(payload, { onSuccess: closeEditor });
 
-  const closeActions = () => { setSelectedTask(null); saveGoals.reset(); copyTask.reset(); moveTask.reset(); };
+  const closeActions = () => { setSelectedTask(null); saveGoals.reset(); copyTask.reset(); copyTomorrow.reset(); moveTask.reset(); };
   const editTask = (title: string, tag: TaskTag | null) => {
     if (!selectedTask) return;
     saveGoals.mutate({ updates: [{ id: selectedTask.id, title, target: 1, weight: selectedTask.weight,
@@ -114,19 +112,29 @@ function PersonalTasksScreen() {
       onSuccess: () => { closeActions(); cal.setRefDate(today); },
     });
   };
+  const duplicateTomorrow = () => {
+    if (!selectedTask || copyTomorrow.isPending || isTaskDone(selectedTask, logs, refDate)) return;
+    copyTomorrow.mutate(createTaskInPeriod(selectedTask.title, selectedTask.tag, tasks, 'day', tomorrow), {
+      onSuccess: () => { closeActions(); showPeriod('day', tomorrow); },
+    });
+  };
 
   return (
     <CalendarScaffold
       cal={cal}
-      navigationDisabled={editing || !!selectedTask || saveGoals.isPending || copyTask.isPending || moveTask.isPending || restDay.isPending}
+      compact
+      navigationDisabled={editing || !!selectedTask || saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending || restDay.isPending}
       rings={rings}
       emptyRings={emptyRings}
       pendingTaskCounts={pendingTaskCounts}
       daysWithProgress={daysWithProgress}
       restDays={new Set(ws?.restDays ?? [])}
+      summary={scope === 'day' && ws && !editing
+        ? <DaySummary uid={uid} today={today} date={refDate} goals={ws.goals} logs={logs} restDay={isRestDay} />
+        : null}
       onSelectScope={(tf) => {
         cal.setScope(tf);
-        closeEditor();
+        setEditing(false);
       }}
       isError={isError}
       refetch={refetch}
@@ -139,17 +147,14 @@ function PersonalTasksScreen() {
           <Skeleton height={56} rounded={radius.lg} />
         </View>
       ) : editing ? (
-        <HorizonEditor
-          key={`${scope}:${refDate}`}
+        <QuickTask
+          uid={uid}
+          tasks={tasks}
+          today={today}
+          date={refDate}
           scope={scope}
-          kind="task"
-          existing={selectedTasks}
-          defaultStart={refDate > today ? refDate : today}
-          addNew={addNew}
-          onSave={submitHorizon}
-          onCancel={closeEditor}
-          saving={saveGoals.isPending}
-          serverError={saveGoals.error?.message ?? null}
+          onClose={() => setEditing(false)}
+          onSaved={(period, date) => { showPeriod(period, date); setEditing(false); }}
         />
       ) : (
         <>
@@ -161,7 +166,9 @@ function PersonalTasksScreen() {
             </Text>
             {hasAnyTasks && !isRestDay ? (
               <Pressable
-                onPress={openAdd}
+                onPress={() => setEditing(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Добавить задачу"
                 hitSlop={6}
                 style={({ pressed }) => ({
                   flexDirection: 'row',
@@ -216,7 +223,7 @@ function PersonalTasksScreen() {
               title="Задач пока нет"
               subtitle="Добавь задачи на день, неделю и месяц — отмечай галочкой по мере выполнения."
               ctaTitle="Добавить задачу"
-              onCta={openAdd}
+              onCta={() => setEditing(true)}
             />
           ) : (
             <View style={{ gap: spacing.md }}>
@@ -245,12 +252,13 @@ function PersonalTasksScreen() {
           {selectedTask ? (
             <TaskActions key={selectedTask.id} task={selectedTask} refDate={refDate}
               locked={!isPeriodEditable(selectedTask.timeframe, refDate)}
-              saving={saveGoals.isPending || copyTask.isPending || moveTask.isPending}
-              error={saveGoals.error?.message ?? copyTask.error?.message ?? moveTask.error?.message ?? null}
+              saving={saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending}
+              error={saveGoals.error?.message ?? copyTask.error?.message ?? copyTomorrow.error?.message ?? moveTask.error?.message ?? null}
               onClose={closeActions}
               onEdit={editTask}
               onDelete={() => { void deleteTask(selectedTask); }}
               onCopy={duplicateTask}
+              onCopyTomorrow={isTaskDone(selectedTask, logs, refDate) ? undefined : duplicateTomorrow}
               onMove={(input) => moveTask.mutate(input, { onSuccess: closeActions })} />
           ) : null}
         </>

@@ -1,22 +1,19 @@
 import { Tabs } from 'expo-router';
 import { Platform } from 'react-native';
 
-import { CounterIcon, FamilyIcon, ListIcon, TargetIcon, TimerIcon, UserIcon } from '../../../ui/components';
-import { FEATURE_TABS, launchTab, useFeaturePreferences, type FeatureTab } from '../../../features/preferences/FeaturePreferences';
-import { typography } from '../../../ui/theme';
+import { CounterIcon, ListIcon, TargetIcon, UserIcon } from '../../../ui/components';
+import { FEATURE_TABS, FEATURE_TAB_LABELS, isAvailableTab, launchTab, useFeaturePreferences } from '../../../features/preferences/FeaturePreferences';
+import { radius, spacing, typography } from '../../../ui/theme';
 import { useColors } from '../../../ui/theme-provider';
 
 export default function TabsLayout() {
   const c = useColors();
   const { preferences } = useFeaturePreferences();
-  const routes: Record<FeatureTab, 'tasks' | 'family' | 'index' | 'counter' | 'stopwatch'> = {
-    tasks: 'tasks', family: 'family', goals: 'index', counter: 'counter', stopwatch: 'stopwatch',
+  const routes = {
+    tasks: 'tasks', goals: 'index', counter: 'counter',
   };
-  const titles: Record<FeatureTab, string> = {
-    tasks: 'Задачи', family: 'Семья', goals: 'Цели', counter: 'Счётчик', stopwatch: 'Секундомер',
-  };
-  const icons = { tasks: ListIcon, family: FamilyIcon, goals: TargetIcon, counter: CounterIcon, stopwatch: TimerIcon };
-  const visible = preferences.tabs;
+  const icons = { tasks: ListIcon, goals: TargetIcon, counter: CounterIcon };
+  const visible = preferences.tabs.filter(isAvailableTab);
   const hidden = FEATURE_TABS.filter((tab) => !visible.includes(tab));
   return (
     <Tabs
@@ -27,22 +24,29 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: c.textFaint,
         tabBarStyle: {
           backgroundColor: c.surface,
-          borderTopColor: c.border,
-          borderTopWidth: 1,
-          height: Platform.OS === 'web' ? 68 : undefined,
-          paddingTop: 6,
-          paddingBottom: 4,
+          borderColor: c.border,
+          borderWidth: 1,
+          borderRadius: radius.xl,
+          marginHorizontal: spacing.md,
+          marginBottom: spacing.sm,
+          height: Platform.OS === 'web' ? 70 : undefined,
+          paddingTop: spacing.xs,
+          paddingBottom: Platform.OS === 'web' ? spacing.xs : undefined,
         },
-        tabBarLabelStyle: { fontFamily: typography.medium, fontSize: 11 },
+        tabBarActiveBackgroundColor: c.accentSoft,
+        tabBarItemStyle: { borderRadius: radius.md, marginHorizontal: 3, overflow: 'hidden' },
+        tabBarLabelStyle: { fontFamily: typography.medium, fontSize: 11, lineHeight: 16 },
       }}>
       {visible.map((tab) => {
         const Icon = icons[tab];
         return <Tabs.Screen key={tab} name={routes[tab]} options={{
-          title: titles[tab],
+          title: FEATURE_TAB_LABELS[tab],
           tabBarIcon: ({ color }) => <Icon color={color as string} size={24} />,
         }} />;
       })}
-      {hidden.map((tab) => <Tabs.Screen key={tab} name={routes[tab]} options={{ title: titles[tab], href: null }} />)}
+      {hidden.map((tab) => <Tabs.Screen key={tab} name={routes[tab]} options={{ title: FEATURE_TAB_LABELS[tab], href: null }} />)}
+      <Tabs.Screen name="family" options={{ href: null }} />
+      <Tabs.Screen name="stopwatch" options={{ href: null }} />
       <Tabs.Screen name="statistics" options={{ title: 'Статистика', href: null }} />
       <Tabs.Screen
         name="profile"

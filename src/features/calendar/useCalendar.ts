@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import type { Timeframe } from '../../core/domain';
-import { addDays, endOfWeek, enumerateDates, startOfWeek, todayISO } from '../../core/logic';
+import { addDays, endOfWeek, enumerateDates, periodRange, startOfWeek, todayISO } from '../../core/logic';
 import { addMonths } from './format';
 
 export interface Calendar {
@@ -20,8 +20,19 @@ export interface Calendar {
 export function useCalendar(): Calendar {
   const [today, setToday] = useState(todayISO);
   const todayRef = useRef(today);
-  const [scope, setScope] = useState<Timeframe>('day');
+  const [scope, setScopeState] = useState<Timeframe>('day');
   const [refDate, setRefDate] = useState<string>(today);
+
+  const setScope = useCallback((tf: Timeframe) => {
+    setScopeState(tf);
+    if (tf === 'day') return;
+    // A future day within the current week/month is a valid period selection,
+    // but progress must be logged on today rather than on that future date.
+    setRefDate((selected) => {
+      const { start, end } = periodRange(tf, selected);
+      return selected > today && start <= today && today <= end ? today : selected;
+    });
+  }, [today]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -63,7 +74,7 @@ export function useCalendar(): Calendar {
     ), [scope]);
 
   const goToday = () => {
-    setScope('day');
+    setScopeState('day');
     setRefDate(today);
   };
 

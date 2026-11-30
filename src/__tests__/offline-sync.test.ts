@@ -121,13 +121,13 @@ describe('phone offline queue', () => {
     qc.clear();
   });
 
-  test('a remote edit stops the queue until the user chooses which version to keep', async () => {
-    const otherUid = '33333333-3333-4333-8333-333333333333';
-    const original = { ...old, userId: otherUid, title: 'Исходная' };
+  test.each(['goal', 'task'] as const)('resolving a %s conflict respects the scope of the edit', async (kind) => {
+    const otherUid = kind === 'goal' ? '33333333-3333-4333-8333-333333333333' : '55555555-5555-4555-8555-555555555555';
+    const original = { ...old, kind, userId: otherUid, title: 'Исходная' };
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    qc.setQueryData(qk.workspace(otherUid), { goals: [original], logs: [], revisions: { 'goal:day': 0 } });
-    await queueHorizon(otherUid, 'goal', 'day', '2026-10-01', {
+    qc.setQueryData(qk.workspace(otherUid), { goals: [original], logs: [], revisions: { [`${kind}:day`]: 0 } });
+    await queueHorizon(otherUid, kind, 'day', '2026-10-01', {
       updates: [{ id: original.id, title: 'Моя правка', target: 1, weight: 100, endDate: null }],
       creates: [], deletes: [],
     }, qc);
@@ -138,7 +138,7 @@ describe('phone offline queue', () => {
     const remoteAdded = { ...original, id: '44444444-4444-4444-8444-444444444444', title: 'Добавлено на ПК', weight: 50 };
     jest.mocked(listGoalsByUser).mockResolvedValue([{ ...original, title: 'Правка с ПК', weight: 50 }, remoteAdded]);
     jest.mocked(listLogsByGoals).mockResolvedValue([]);
-    jest.mocked(supabase.from).mockReturnValue({ select: () => ({ eq: async () => ({ data: [{ kind: 'goal', timeframe: 'day', revision: 1 }], error: null }) }) } as never);
+    jest.mocked(supabase.from).mockReturnValue({ select: () => ({ eq: async () => ({ data: [{ kind, timeframe: 'day', revision: 1 }], error: null }) }) } as never);
     await synchronize(otherUid, qc);
     expect((await readOffline(otherUid)).conflictId).toBeTruthy();
     expect(jest.mocked(supabase.rpc)).toHaveBeenCalledTimes(1);
@@ -146,7 +146,7 @@ describe('phone offline queue', () => {
     await synchronize(otherUid, qc);
     expect((await readOffline(otherUid)).operations).toHaveLength(0);
     expect(jest.mocked(supabase.rpc)).toHaveBeenCalledTimes(2);
-    expect(jest.mocked(supabase.rpc).mock.calls[1][1]).toMatchObject({ p_deletes: [remoteAdded.id] });
+    expect(jest.mocked(supabase.rpc).mock.calls[1][1]).toMatchObject({ p_deletes: kind === 'goal' ? [remoteAdded.id] : [] });
     qc.clear();
   });
 });

@@ -2,6 +2,8 @@ import { afterEach, expect, jest, test } from '@jest/globals';
 import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { canLogOn, periodRange } from '../core/logic';
+import type { Goal } from '../core/domain';
 import { useCalendar, type Calendar } from '../features/calendar/useCalendar';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'web' }, AppState: { addEventListener: () => ({ remove: () => {} }) } }));
@@ -52,4 +54,38 @@ test.each<['week' | 'month', string]>([
   await act(async () => { calendar.goToday(); });
   expect(calendar.scope).toBe('day');
   expect(calendar.refDate).toBe('2026-10-09');
+});
+
+test.each<['week' | 'month', string]>([
+  ['week', '2026-10-10'],
+  ['month', '2026-10-10'],
+])('selecting the current %s after tapping tomorrow keeps tasks writable today', async (scope, tomorrow) => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 9, 9, 12));
+  await act(async () => { tree = create(<Harness />); });
+  await act(async () => { calendar.setRefDate(tomorrow); });
+  await act(async () => { calendar.setScope(scope); });
+
+  const task: Goal = {
+    id: 'task-1', userId: 'user-1', kind: 'task', title: 'Task', timeframe: scope,
+    target: 1, weight: 100, startDate: periodRange(scope, tomorrow).start,
+    endDate: periodRange(scope, tomorrow).end,
+  };
+  expect(calendar.refDate).toBe('2026-10-09');
+  expect(canLogOn(task, calendar.refDate, calendar.today)).toBe(true);
+});
+
+test('selecting a future week does not jump back to the current week', async () => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 9, 9, 12));
+  await act(async () => { tree = create(<Harness />); });
+  await act(async () => { calendar.setRefDate('2026-10-12'); });
+  await act(async () => { calendar.setScope('week'); });
+  expect(calendar.refDate).toBe('2026-10-12');
+});
+
+test('selecting the current week from yesterday keeps the selected past day', async () => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 9, 9, 12));
+  await act(async () => { tree = create(<Harness />); });
+  await act(async () => { calendar.setRefDate('2026-10-08'); });
+  await act(async () => { calendar.setScope('week'); });
+  expect(calendar.refDate).toBe('2026-10-08');
 });

@@ -28,8 +28,9 @@ jest.mock('../features/queries', () => ({
 }));
 jest.mock('../features/preferences/FeaturePreferences', () => ({
   useFeaturePreferences: () => ({ preferences: { tabs: ['tasks', 'counter'] }, ready: true, save: mockSavePreferences }),
-  FEATURE_TABS: ['tasks', 'family', 'goals', 'counter', 'stopwatch'],
-  FEATURE_TAB_LABELS: { tasks: 'Задачи', family: 'Семья', goals: 'Цели', counter: 'Счётчик', stopwatch: 'Секундомер' },
+  FEATURE_TABS: ['goals', 'tasks', 'counter'],
+  UPCOMING_TABS: ['family', 'stopwatch'],
+  FEATURE_TAB_LABELS: { tasks: 'Задачи', family: 'Семья', goals: 'Привычки', counter: 'Счётчик', stopwatch: 'Секундомер' },
 }));
 jest.mock('../features/statistics/StatisticsContent', () => ({ StatisticsContent: () => null }));
 jest.mock('../core/data/avatar-repo', () => ({ getAvatarUrl: jest.fn(async () => null),
@@ -92,7 +93,7 @@ test('profile saves trimmed names and clears success when the draft changes', as
 test('bottom tab preference changes only after pressing Save settings', async()=>{
   mockSavePreferences.mockResolvedValue(undefined);
   await render(<ProfileScreen />);
-  await act(async()=>tree.root.findAll(n=>String(n.type)==='Switch').find(n=>n.props.accessibilityLabel==='Цели')!.props.onValueChange(true));
+  await act(async()=>tree.root.findAll(n=>String(n.type)==='Switch').find(n=>n.props.accessibilityLabel==='Привычки')!.props.onValueChange(true));
   expect(mockSavePreferences).not.toHaveBeenCalled();
   await press('Сохранить настройки');
   expect(mockSavePreferences).toHaveBeenCalledWith({tabs:['tasks','counter','goals']});

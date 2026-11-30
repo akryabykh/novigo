@@ -4,7 +4,7 @@ import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { addDays, weekdayMon0 } from '../../core/logic';
 import { radius, spacing } from '../../ui/theme';
 import { useColors } from '../../ui/theme-provider';
-import { Text } from '../../ui/components';
+import { ProgressRing, Text } from '../../ui/components';
 import { WEEKDAYS_SHORT, dayNum } from './format';
 
 const ITEM_WIDTH = 54;
@@ -13,13 +13,15 @@ const CENTER = 30;
 const EDGE = 8;
 const SHIFT = 20;
 
-export function DayWheel({ refDate, today, onSelect, daysWithProgress, restDays, disabled }: {
+export function DayWheel({ refDate, today, onSelect, daysWithProgress, restDays, disabled, compact = false, selectedProgress }: {
   refDate: string;
   today: string;
   onSelect: (date: string) => void;
   daysWithProgress: Set<string>;
   restDays?: Set<string>;
   disabled: boolean;
+  compact?: boolean;
+  selectedProgress?: number;
 }) {
   const c = useColors();
   const ref = useRef<ScrollView>(null);
@@ -102,8 +104,14 @@ export function DayWheel({ refDate, today, onSelect, daysWithProgress, restDays,
         {days.map((date) => {
           const active = date === refDate;
           const isToday = date === today;
+          const dateLabel = (
+            <Text variant="label" style={{ color: active ? '#fff' : isToday ? c.accent : c.text }}>
+              {dayNum(date)}
+            </Text>
+          );
           return (
-            <Pressable key={date} disabled={disabled} onPress={() => {
+            <Pressable key={date} disabled={disabled} accessibilityRole="button"
+              accessibilityState={{ selected: active, disabled }} accessibilityLabel={date} onPress={() => {
               if (date !== refDate) selectedByTap.current = date;
               onSelect(date);
             }}
@@ -114,9 +122,17 @@ export function DayWheel({ refDate, today, onSelect, daysWithProgress, restDays,
               <Text variant="caption" style={{ color: active ? '#fff' : c.textFaint }}>
                 {WEEKDAYS_SHORT[weekdayMon0(date)]}
               </Text>
-              <Text variant="label" style={{ color: active ? '#fff' : isToday ? c.accent : c.text }}>
-                {dayNum(date)}
-              </Text>
+              {compact ? (
+                <View style={{ width: 28, height: 28, alignItems: 'center', justifyContent: 'center' }}>
+                  {active && selectedProgress !== undefined ? (
+                    <View pointerEvents="none" style={{ position: 'absolute' }}>
+                      <ProgressRing progress={selectedProgress} size={28} stroke={2}
+                        color={c.onAccent} trackColor="#FFFFFF40" showPercent={false} />
+                    </View>
+                  ) : null}
+                  {dateLabel}
+                </View>
+              ) : dateLabel}
               <View style={{ width: 5, height: 5, borderRadius: 3,
                 backgroundColor: restDays?.has(date) ? (active ? '#fff' : c.success)
                   : daysWithProgress.has(date) ? (active ? '#fff' : c.accent) : 'transparent' }} />

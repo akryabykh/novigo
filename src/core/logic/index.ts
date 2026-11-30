@@ -41,6 +41,8 @@ export interface Goal {
   startDate: string; // 'YYYY-MM-DD' — действует с этой даты (не задним числом)
   endDate: string | null; // 'YYYY-MM-DD' включительно, либо null = навсегда
   tag?: TaskTag | null; // только для задач; не более одного тега
+  weekdayMask?: number | null; // дневные привычки, биты Пн–Вс; null = каждый день
+  unit?: string | null;
 }
 
 export interface DailyLog {
@@ -119,6 +121,11 @@ export function periodRange(tf: Timeframe, refDate: string): { start: string; en
 export function isActiveOn(goal: Goal, date: string): boolean {
   return date >= goal.startDate && (goal.endDate == null || date <= goal.endDate);
 }
+
+export function isHabitScheduledOn(goal: Goal, date: string): boolean {
+  return goal.kind !== 'goal' || goal.timeframe !== 'day' || goal.weekdayMask == null ||
+    (goal.weekdayMask & (1 << weekdayMon0(date))) !== 0;
+}
 /** Пересекается ли период действия цели с окном [start..end]. */
 export function overlaps(goal: Goal, start: string, end: string): boolean {
   return goal.startDate <= end && (goal.endDate == null || goal.endDate >= start);
@@ -159,7 +166,8 @@ export function canLogOn(
   today: string = todayISO(),
   now: number = Date.now(),
 ): boolean {
-  return date <= today && isActiveOn(goal, date) && isPeriodEditable(goal.timeframe, date, now);
+  return date <= today && isActiveOn(goal, date) && isHabitScheduledOn(goal, date) &&
+    isPeriodEditable(goal.timeframe, date, now);
 }
 /** Цели горизонта tf, чей период действия пересекает период даты refDate. */
 export function goalsForScope(goals: Goal[], tf: Timeframe, refDate: string): Goal[] {
@@ -198,7 +206,8 @@ const avg = (xs: number[]): number => xs.reduce((s, x) => s + x, 0) / xs.length;
 // ---------- ПРОГРЕСС ПО ГОРИЗОНТАМ (учитывая период действия цели) ----------
 /** Дневные цели, ДЕЙСТВУЮЩИЕ в этот день, 0..1; null если таких нет. */
 export function dayGoalsOn(goals: Goal[], logs: DailyLog[], date: string): number | null {
-  const active = goals.filter((g) => g.timeframe === 'day' && isActiveOn(g, date));
+  const active = goals.filter((g) => g.timeframe === 'day' && isActiveOn(g, date) &&
+    (isHabitScheduledOn(g, date) || goalOnDate(g, logs, date) > 0));
   return weighted(active, (g) => clamp01(sumInRange(g.id, logs, date, date) / g.target));
 }
 

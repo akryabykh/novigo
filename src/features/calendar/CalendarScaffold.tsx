@@ -20,6 +20,8 @@ const ORDER: Timeframe[] = ['day', 'week', 'month'];
 export function CalendarScaffold({
   cal,
   rings,
+  compact = false,
+  summary,
   emptyRings,
   pendingTaskCounts,
   daysWithProgress,
@@ -35,6 +37,8 @@ export function CalendarScaffold({
 }: {
   cal: Calendar;
   rings: Rings;
+  compact?: boolean;
+  summary?: React.ReactNode;
   emptyRings?: Record<Timeframe, boolean>;
   pendingTaskCounts?: Record<Timeframe, number>;
   daysWithProgress: Set<string>;
@@ -84,18 +88,20 @@ export function CalendarScaffold({
           ) : (
             <>
               <DayWheel key={wheelReset} refDate={refDate} today={today} onSelect={setRefDate}
-                daysWithProgress={daysWithProgress} restDays={restDays} disabled={navigationDisabled} />
+                daysWithProgress={daysWithProgress} restDays={restDays} disabled={navigationDisabled}
+                compact={compact} selectedProgress={emptyRings?.day ? undefined : rings.day} />
               <View {...swipe.panHandlers} style={{ gap: spacing.lg, flexGrow: 1 }}>
 
               {/* period navigator */}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <NavArrow disabled={navigationDisabled} label="‹" onPress={() => stepPeriod(-1)} />
-                <Text variant="heading" style={{ textAlign: 'center' }}>{periodTitle(scope, refDate, today)}</Text>
-                <NavArrow disabled={navigationDisabled} label="›" onPress={() => stepPeriod(1)} />
+                <NavArrow disabled={navigationDisabled} label="‹" description="Предыдущий период" onPress={() => stepPeriod(-1)} />
+                <Text variant="heading" style={{ textAlign: 'center', flex: 1, paddingHorizontal: spacing.xs }}>{periodTitle(scope, refDate, today)}</Text>
+                <NavArrow disabled={navigationDisabled} label="›" description="Следующий период" onPress={() => stepPeriod(1)} />
               </View>
 
               {/* rings selector */}
-              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+              <View style={compact ? { flexDirection: 'row', gap: spacing.xs, backgroundColor: c.surfaceAlt,
+                borderRadius: radius.lg, padding: spacing.xs } : { flexDirection: 'row', gap: spacing.sm }}>
                 {ORDER.map((tf) => {
                   const active = tf === scope;
                   return (
@@ -103,7 +109,14 @@ export function CalendarScaffold({
                       disabled={navigationDisabled}
                       key={tf}
                       onPress={() => onSelectScope(tf)}
-                      style={{
+                      accessibilityRole="button"
+                      accessibilityHint={compact && !emptyRings?.[tf] ? `Выполнено ${Math.round(rings[tf] * 100)}%` : undefined}
+                      accessibilityState={{ selected: active, disabled: navigationDisabled }}
+                      style={compact ? {
+                        flex: 1, minHeight: 44, paddingHorizontal: spacing.xs, paddingTop: spacing.xs, paddingBottom: spacing.md,
+                        alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: spacing.xs,
+                        flexWrap: 'wrap', borderRadius: radius.md, backgroundColor: active ? c.accentSoft : 'transparent',
+                      } : {
                         flex: 1,
                         position: 'relative',
                         alignItems: 'center',
@@ -114,10 +127,10 @@ export function CalendarScaffold({
                         borderColor: active ? timeframeColor[tf] : c.border,
                         backgroundColor: active ? c.surface : 'transparent',
                       }}>
-                      <ProgressRing progress={rings[tf]} size={84} stroke={8}
+                      {!compact ? <ProgressRing progress={rings[tf]} size={84} stroke={8}
                         color={emptyRings?.[tf] ? c.textMuted : timeframeColor[tf]}
-                        label={emptyRings?.[tf] ? '—' : undefined} />
-                      {pendingTaskCounts ? (
+                        label={emptyRings?.[tf] ? '—' : undefined} /> : null}
+                      {pendingTaskCounts && !compact ? (
                         <View
                           style={{
                             position: 'absolute',
@@ -136,13 +149,26 @@ export function CalendarScaffold({
                           </Text>
                         </View>
                       ) : null}
-                      <Text variant="label" style={{ color: active ? timeframeColor[tf] : c.textMuted }}>
+                      <Text variant="label" style={{ color: active ? (compact ? c.text : timeframeColor[tf]) : c.textMuted }}>
                         {timeframeLabel[tf]}
                       </Text>
+                      {compact && pendingTaskCounts ? (
+                        <Text variant="caption" style={{ paddingHorizontal: 5, borderRadius: radius.full,
+                          color: c.textMuted, backgroundColor: c.surface }}>{pendingTaskCounts[tf]}</Text>
+                      ) : null}
+                      {compact ? (
+                        <View pointerEvents="none" style={{ position: 'absolute', bottom: 5, left: spacing.sm, right: spacing.sm,
+                          height: 3, borderRadius: radius.full, backgroundColor: c.track, overflow: 'hidden' }}>
+                          <View style={{ height: '100%', width: `${Math.round(rings[tf] * 100)}%`,
+                            backgroundColor: timeframeColor[tf] }} />
+                        </View>
+                      ) : null}
                     </Pressable>
                   );
                 })}
               </View>
+
+              {summary}
 
               {saveError ? (
                 <Pressable
@@ -188,11 +214,13 @@ export function CalendarScaffold({
   );
 }
 
-function NavArrow({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+function NavArrow({ label, description, onPress, disabled }: { label: string; description: string; onPress: () => void; disabled?: boolean }) {
   const c = useColors();
   return (
     <Pressable
       disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={description}
       onPress={onPress}
       hitSlop={8}
       style={({ pressed }) => ({

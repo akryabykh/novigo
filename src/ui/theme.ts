@@ -155,6 +155,7 @@ export const timeframeSoftDark: Record<Timeframe, string> = {
   week: '#0C2638',
   month: '#271A3A',
 };
+export const habitCompleteSurface = { light: '#DDEEFF', dark: '#17324D' } as const;
 export const timeframeLabel: Record<Timeframe, string> = {
   day: 'День',
   week: 'Неделя',

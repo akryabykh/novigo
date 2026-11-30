@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { computeRings, computeTaskRings, goalCardProgress, goalMaxOnDate } from '../core/logic';
+import { canLogOn, computeRings, computeTaskRings, dayGoalsOn, goalCardProgress, goalMaxOnDate } from '../core/logic';
 import { log, mkGoal } from './fixtures';
 
 const REF = '2024-06-12'; // Wed; its week is Mon 2024-06-10 .. Sun 2024-06-16
@@ -14,6 +14,13 @@ describe('day ring + target cap', () => {
   test('never exceeds 1 (overshoot capped)', () => {
     expect(computeRings([daily], [log('d', REF, 5)], REF).day).toBeCloseTo(1);
     expect(goalCardProgress(daily, [log('d', REF, 99)], REF)).toBeCloseTo(1);
+  });
+  test('weekday schedules exclude off-days but retain progress recorded before a schedule change', () => {
+    const habit = { ...daily, weekdayMask: 1 << 2 };
+    expect(dayGoalsOn([habit], [], '2024-06-11')).toBeNull();
+    expect(dayGoalsOn([habit], [log(habit.id, '2024-06-11', 3)], '2024-06-11')).toBe(1);
+    expect(canLogOn(habit, REF, REF, new Date(2024, 5, 12, 12).getTime())).toBe(true);
+    expect(canLogOn(habit, '2024-06-11', '2024-06-11', new Date(2024, 5, 11, 12).getTime())).toBe(false);
   });
 });
 
