@@ -102,10 +102,8 @@ export default function HomeScreen() {
   return (
     <CalendarScaffold
       cal={cal}
-      compact
       navigationDisabled={editing || saveGoals.isPending}
       rings={rings}
-      emptyRings={{ day: scope === 'day' && visibleGoals.length === 0, week: false, month: false }}
       daysWithProgress={daysWithProgress}
       onSelectScope={(tf) => {
         cal.setScope(tf);

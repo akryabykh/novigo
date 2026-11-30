@@ -122,7 +122,6 @@ function PersonalTasksScreen() {
   return (
     <CalendarScaffold
       cal={cal}
-      compact
       navigationDisabled={editing || !!selectedTask || saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending || restDay.isPending}
       rings={rings}
       emptyRings={emptyRings}
