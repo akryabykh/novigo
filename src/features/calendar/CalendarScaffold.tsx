@@ -20,7 +20,6 @@ const ORDER: Timeframe[] = ['day', 'week', 'month'];
 export function CalendarScaffold({
   cal,
   rings,
-  compact = false,
   summary,
   emptyRings,
   pendingTaskCounts,
@@ -37,7 +36,6 @@ export function CalendarScaffold({
 }: {
   cal: Calendar;
   rings: Rings;
-  compact?: boolean;
   summary?: React.ReactNode;
   emptyRings?: Record<Timeframe, boolean>;
   pendingTaskCounts?: Record<Timeframe, number>;
@@ -88,8 +86,7 @@ export function CalendarScaffold({
           ) : (
             <>
               <DayWheel key={wheelReset} refDate={refDate} today={today} onSelect={setRefDate}
-                daysWithProgress={daysWithProgress} restDays={restDays} disabled={navigationDisabled}
-                compact={compact} selectedProgress={emptyRings?.day ? undefined : rings.day} />
+                daysWithProgress={daysWithProgress} restDays={restDays} disabled={navigationDisabled} />
               <View {...swipe.panHandlers} style={{ gap: spacing.lg, flexGrow: 1 }}>
 
               {/* period navigator */}
@@ -100,8 +97,7 @@ export function CalendarScaffold({
               </View>
 
               {/* rings selector */}
-              <View style={compact ? { flexDirection: 'row', gap: spacing.xs, backgroundColor: c.surfaceAlt,
-                borderRadius: radius.lg, padding: spacing.xs } : { flexDirection: 'row', gap: spacing.sm }}>
+              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
                 {ORDER.map((tf) => {
                   const active = tf === scope;
                   return (
@@ -110,13 +106,9 @@ export function CalendarScaffold({
                       key={tf}
                       onPress={() => onSelectScope(tf)}
                       accessibilityRole="button"
-                      accessibilityHint={compact && !emptyRings?.[tf] ? `Выполнено ${Math.round(rings[tf] * 100)}%` : undefined}
+                      accessibilityHint={!emptyRings?.[tf] ? `Выполнено ${Math.round(rings[tf] * 100)}%` : undefined}
                       accessibilityState={{ selected: active, disabled: navigationDisabled }}
-                      style={compact ? {
-                        flex: 1, minHeight: 44, paddingHorizontal: spacing.xs, paddingTop: spacing.xs, paddingBottom: spacing.md,
-                        alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: spacing.xs,
-                        flexWrap: 'wrap', borderRadius: radius.md, backgroundColor: active ? c.accentSoft : 'transparent',
-                      } : {
+                      style={{
                         flex: 1,
                         position: 'relative',
                         alignItems: 'center',
@@ -127,10 +119,10 @@ export function CalendarScaffold({
                         borderColor: active ? timeframeColor[tf] : c.border,
                         backgroundColor: active ? c.surface : 'transparent',
                       }}>
-                      {!compact ? <ProgressRing progress={rings[tf]} size={84} stroke={8}
+                      <ProgressRing progress={rings[tf]} size={84} stroke={8}
                         color={emptyRings?.[tf] ? c.textMuted : timeframeColor[tf]}
-                        label={emptyRings?.[tf] ? '—' : undefined} /> : null}
-                      {pendingTaskCounts && !compact ? (
+                        label={emptyRings?.[tf] ? '—' : undefined} />
+                      {pendingTaskCounts ? (
                         <View
                           style={{
                             position: 'absolute',
@@ -149,20 +141,9 @@ export function CalendarScaffold({
                           </Text>
                         </View>
                       ) : null}
-                      <Text variant="label" style={{ color: active ? (compact ? c.text : timeframeColor[tf]) : c.textMuted }}>
+                      <Text variant="label" style={{ color: active ? timeframeColor[tf] : c.textMuted }}>
                         {timeframeLabel[tf]}
                       </Text>
-                      {compact && pendingTaskCounts ? (
-                        <Text variant="caption" style={{ paddingHorizontal: 5, borderRadius: radius.full,
-                          color: c.textMuted, backgroundColor: c.surface }}>{pendingTaskCounts[tf]}</Text>
-                      ) : null}
-                      {compact ? (
-                        <View pointerEvents="none" style={{ position: 'absolute', bottom: 5, left: spacing.sm, right: spacing.sm,
-                          height: 3, borderRadius: radius.full, backgroundColor: c.track, overflow: 'hidden' }}>
-                          <View style={{ height: '100%', width: `${Math.round(rings[tf] * 100)}%`,
-                            backgroundColor: timeframeColor[tf] }} />
-                        </View>
-                      ) : null}
                     </Pressable>
                   );
                 })}
