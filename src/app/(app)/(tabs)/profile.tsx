@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, Platform, Pressable, Switch, View } from 'react-native';
+import { Image, Platform, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 
@@ -7,9 +7,8 @@ import { deleteAvatar, getAvatarUrl, uploadAvatar } from '../../../core/data/ava
 import { nameSchema, passwordSchema } from '../../../core/validation';
 import { useAuth } from '../../../features/auth/auth-provider';
 import { useProfile, useUpdateNames } from '../../../features/queries';
-import { FEATURE_TABS, FEATURE_TAB_LABELS, UPCOMING_TABS, useFeaturePreferences, type FeatureTab } from '../../../features/preferences/FeaturePreferences';
+import { FEATURE_TAB_LABELS, UPCOMING_TABS } from '../../../features/preferences/FeaturePreferences';
 import { prepareAvatar } from '../../../features/profile/avatar-image';
-import { StatisticsContent } from '../../../features/statistics/StatisticsContent';
 import {
   Button,
   Card,
@@ -80,36 +79,6 @@ export default function ProfileScreen() {
     finally { setAvatarBusy(false); }
   };
   const updateNames = useUpdateNames(uid);
-  const { preferences, ready: preferencesReady, save: savePreferences } = useFeaturePreferences();
-  const [tabsOverride, setTabsOverride] = useState<FeatureTab[] | null>(null);
-  const tabsDraft = tabsOverride ?? preferences.tabs;
-  const displayedTabs = [...tabsDraft, ...FEATURE_TABS.filter((tab) => !tabsDraft.includes(tab))];
-  const [preferencesSaving, setPreferencesSaving] = useState(false);
-  const [preferencesMessage, setPreferencesMessage] = useState<string | null>(null);
-  const toggleTab = (tab: FeatureTab, enabled: boolean) => {
-    setPreferencesMessage(null);
-    setTabsOverride(enabled ? [...tabsDraft, tab] : tabsDraft.filter((item) => item !== tab));
-  };
-  const moveTab = (tab: FeatureTab, direction: -1 | 1) => {
-    const from = tabsDraft.indexOf(tab);
-    const to = from + direction;
-    if (from < 0 || to < 0 || to >= tabsDraft.length) return;
-    const next = [...tabsDraft];
-    [next[from], next[to]] = [next[to], next[from]];
-    setPreferencesMessage(null);
-    setTabsOverride(next);
-  };
-  const saveDisplay = async () => {
-    setPreferencesSaving(true);
-    setPreferencesMessage(null);
-    try {
-      await savePreferences({ tabs: tabsDraft });
-      setTabsOverride(null);
-      setPreferencesMessage('Сохранено');
-    } catch { setPreferencesMessage('Не удалось сохранить настройки'); }
-    finally { setPreferencesSaving(false); }
-  };
-
   // Edited fields are stored as overrides on top of the loaded profile,
   // so we never sync server data into state via an effect.
   const [draft, setDraft] = useState<{ firstName?: string; lastName?: string; middleName?: string }>({});
@@ -137,6 +106,7 @@ export default function ProfileScreen() {
   };
 
   // password change
+  const [currentPwd, setCurrentPwd] = useState('');
   const [pwd, setPwd] = useState('');
   const [pwd2, setPwd2] = useState('');
   const [pwdMsg, setPwdMsg] = useState<string | null>(null);
@@ -146,12 +116,14 @@ export default function ProfileScreen() {
   const changePassword = async () => {
     setPwdErr(null);
     setPwdMsg(null);
+    if (!currentPwd) return setPwdErr('Введите текущий пароль');
     const p = passwordSchema.safeParse(pwd);
     if (!p.success) return setPwdErr(p.error.issues[0].message);
     if (pwd !== pwd2) return setPwdErr('Пароли не совпадают');
     setPwdLoading(true);
     try {
-      await updatePassword(pwd);
+      await updatePassword(currentPwd, pwd);
+      setCurrentPwd('');
       setPwd('');
       setPwd2('');
       setPwdMsg('Пароль обновлён');
@@ -207,7 +179,6 @@ export default function ProfileScreen() {
         {avatarError ? <Text variant="caption" tone="danger" style={{ marginTop: spacing.sm }}>{avatarError}</Text> : null}
       </Card>
 
-      <StatisticsContent />
 
       {/* names */}
       <Text variant="heading">Имя</Text>
@@ -233,6 +204,8 @@ export default function ProfileScreen() {
       <Text variant="heading">Смена пароля</Text>
       <Card>
         <View style={{ gap: spacing.md }}>
+          <Input label="Текущий пароль" value={currentPwd} onChangeText={setCurrentPwd}
+            secureTextEntry autoComplete="current-password" placeholder="••••••••" />
           <Input label="Новый пароль" value={pwd} onChangeText={setPwd} secureTextEntry placeholder="••••••••" />
           <Input
             label="Повторите пароль"
@@ -264,38 +237,6 @@ export default function ProfileScreen() {
             <Text variant="caption" tone="muted">Скоро</Text>
           </View>
         ))}
-      </Card>
-
-      <Text variant="heading">Нижняя панель</Text>
-      <Card>
-        <View style={{ gap: spacing.md }}>
-          <Text variant="caption" tone="muted">Выбери от одного до трёх разделов. «Профиль» всегда остаётся в панели. Стрелки меняют порядок значков.</Text>
-          {displayedTabs.map((tab) => {
-            const index = tabsDraft.indexOf(tab);
-            const enabled = index >= 0;
-            return <View key={tab} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 }}>
-              <Text variant="label" style={{ flex: 1 }}>{FEATURE_TAB_LABELS[tab]}</Text>
-              {enabled && <View style={{ flexDirection: 'row', gap: spacing.xs }}>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Поднять ${FEATURE_TAB_LABELS[tab]}`}
-                  disabled={index === 0 || preferencesSaving} onPress={() => moveTab(tab, -1)}
-                  style={{ padding: spacing.xs, opacity: index === 0 ? 0.3 : 1 }}>
-                  <Text variant="label">↑</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Опустить ${FEATURE_TAB_LABELS[tab]}`}
-                  disabled={index === tabsDraft.length - 1 || preferencesSaving} onPress={() => moveTab(tab, 1)}
-                  style={{ padding: spacing.xs, opacity: index === tabsDraft.length - 1 ? 0.3 : 1 }}>
-                  <Text variant="label">↓</Text>
-                </Pressable>
-              </View>}
-              <Switch accessibilityLabel={FEATURE_TAB_LABELS[tab]} value={enabled}
-                onValueChange={(value) => toggleTab(tab, value)}
-                disabled={!preferencesReady || preferencesSaving || (enabled && tabsDraft.length === 1) || (!enabled && tabsDraft.length === 3)} />
-            </View>;
-          })}
-          <Text variant="caption" tone="muted">Значков снизу: {tabsDraft.length + 1} из 4</Text>
-          {preferencesMessage ? <Text variant="caption">{preferencesMessage}</Text> : null}
-          <Button title="Сохранить настройки" size="md" onPress={saveDisplay} loading={preferencesSaving} disabled={!preferencesReady} />
-        </View>
       </Card>
 
       <Text variant="heading">Тема</Text>

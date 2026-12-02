@@ -1,5 +1,6 @@
 import type { Goal, Timeframe } from '../domain';
 import { toGoal, type GoalRow } from './mappers';
+import { readPages } from './pages';
 import { supabase } from './supabase';
 
 /**
@@ -12,14 +13,14 @@ import { supabase } from './supabase';
  * (migrations are never rewritten here). Harmless while unused.
  */
 export async function listGoalsByUser(userId: string): Promise<Goal[]> {
-  const { data, error } = await supabase
+  const data = await readPages<GoalRow>((from, to) => supabase
     .from('goals')
     .select('*')
     .eq('user_id', userId)
     .eq('archived', false)
-    .order('created_at', { ascending: true });
-  if (error) throw error;
-  return (data as GoalRow[]).map(toGoal);
+    .order('created_at', { ascending: true })
+    .order('id').range(from, to));
+  return data.map(toGoal);
 }
 
 export interface NewGoal {
@@ -34,6 +35,8 @@ export interface NewGoal {
   tag?: Goal['tag'];
   weekdayMask?: Goal['weekdayMask'];
   unit?: Goal['unit'];
+  emoji?: Goal['emoji'];
+  step?: Goal['step'];
 }
 
 /** Patch shape for an existing goal (kind & timeframe are immutable after creation). */
@@ -46,6 +49,8 @@ export interface GoalPatch {
   tag?: Goal['tag'];
   weekdayMask?: Goal['weekdayMask'];
   unit?: Goal['unit'];
+  emoji?: Goal['emoji'];
+  step?: Goal['step'];
 }
 
 export interface SaveHorizonInput {

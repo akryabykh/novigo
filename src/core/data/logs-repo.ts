@@ -1,12 +1,19 @@
 import type { DailyLog } from '../domain';
 import { toDailyLog, type DailyLogRow } from './mappers';
+import { readPages } from './pages';
 import { supabase } from './supabase';
 
 export async function listLogsByGoals(goalIds: string[]): Promise<DailyLog[]> {
-  if (goalIds.length === 0) return [];
-  const { data, error } = await supabase.from('daily_logs').select('*').in('goal_id', goalIds);
-  if (error) throw error;
-  return (data as DailyLogRow[]).map(toDailyLog);
+  const logs = new Map<string, DailyLog>();
+  // Bound the URL length even when months of single-use tasks are loaded.
+  const batchSize = 100;
+  for (let index = 0; index < goalIds.length; index += batchSize) {
+    const ids = goalIds.slice(index, index + batchSize);
+    const rows = await readPages<DailyLogRow>((from, to) => supabase
+      .from('daily_logs').select('*').in('goal_id', ids).order('id').range(from, to));
+    for (const row of rows) logs.set(row.id, toDailyLog(row));
+  }
+  return [...logs.values()];
 }
 
 /** Upsert a date's value for a goal. Unique(goal_id, date). */

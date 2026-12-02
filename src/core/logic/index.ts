@@ -43,6 +43,8 @@ export interface Goal {
   tag?: TaskTag | null; // только для задач; не более одного тега
   weekdayMask?: number | null; // дневные привычки, биты Пн–Вс; null = каждый день
   unit?: string | null;
+  emoji?: string | null;
+  step?: number;
 }
 
 export interface DailyLog {

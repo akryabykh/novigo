@@ -1,9 +1,3 @@
-// ============================================================
-// AuthProvider — owns the Supabase session and the auth flows the
-// screens need. MVP uses plain email + password (no email confirmation),
-// so signup logs the user in immediately. Requires "Confirm email" to be
-// OFF in Supabase → Authentication → Providers → Email.
-// ============================================================
 import type { Session, User } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
@@ -16,12 +10,15 @@ interface AuthContextValue {
   user: User | null;
   initializing: boolean;
   signInWithPassword: (email: string, password: string) => Promise<void>;
-  /** create account with email + password; with email-confirm off this also signs in */
-  signUpWithPassword: (email: string, password: string) => Promise<void>;
+  signUpWithPassword: (email: string, password: string) => Promise<'confirmed' | 'pending'>;
+  confirmSignup: (email: string, code: string) => Promise<void>;
+  resendSignup: (email: string) => Promise<void>;
+  verifyRecovery: (tokenHash: string) => Promise<string>;
+  finishRecovery: (userId: string, password: string) => Promise<void>;
   /** create the profile row with the user's name (after sign up); returns it */
   completeProfile: (name: { firstName: string; lastName?: string; middleName?: string }) => Promise<Profile>;
   sendPasswordReset: (email: string) => Promise<void>;
-  updatePassword: (password: string) => Promise<void>;
+  updatePassword: (currentPassword: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -74,12 +71,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
   };
 
-  const signUpWithPassword = async (email: string, password: string) => {
-    const { error } = await withTimeout(
+  const signUpWithPassword: AuthContextValue['signUpWithPassword'] = async (email, password) => {
+    const { data, error } = await withTimeout(
       supabase.auth.signUp({ email: email.trim(), password }),
       15000,
       SLOW,
     );
+    if (error) throw error;
+    return data.session ? 'confirmed' : 'pending';
+  };
+
+  const confirmSignup = async (email: string, code: string) => {
+    const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: 'email' });
+    if (error?.code === 'otp_expired') throw new Error('Код неверный или истёк. Запросите новый.');
+    if (error) throw error;
+    if (!data.session) throw new Error('Не удалось подтвердить почту.');
+  };
+
+  const resendSignup = async (email: string) => {
+    const { error } = await supabase.auth.resend({ email, type: 'signup' });
     if (error) throw error;
   };
 
@@ -102,9 +112,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
   };
 
-  const updatePassword = async (password: string) => {
+  const updatePassword = async (currentPassword: string, password: string) => {
+    const { error } = await supabase.auth.updateUser({ current_password: currentPassword, password });
+    if (error) {
+      if (error.code === 'invalid_credentials') throw new Error('Текущий пароль неверный.');
+      throw error;
+    }
+  };
+
+  const verifyRecovery = async (tokenHash: string) => {
+    const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
+    if (error || !data.session) throw new Error('Ссылка недействительна или истекла. Запросите новое письмо.');
+    return data.session.user.id;
+  };
+
+  const finishRecovery = async (userId: string, password: string) => {
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.user.id !== userId) throw new Error('Откройте новую ссылку для восстановления.');
     const { error } = await supabase.auth.updateUser({ password });
     if (error) throw error;
+    const result = await supabase.auth.signOut({ scope: 'local' });
+    if (result.error) throw result.error;
   };
 
   const signOut = async () => {
@@ -119,6 +147,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         initializing,
         signInWithPassword,
         signUpWithPassword,
+        confirmSignup,
+        resendSignup,
+        verifyRecovery,
+        finishRecovery,
         completeProfile,
         sendPasswordReset,
         updatePassword,

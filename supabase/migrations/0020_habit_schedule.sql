@@ -19,7 +19,7 @@ create or replace function public.save_horizon(
   p_updates jsonb default '[]'::jsonb,
   p_creates jsonb default '[]'::jsonb,
   p_deletes uuid[] default '{}'::uuid[]
-)а 
+)
 returns void language plpgsql as $$
 declare uid uuid := auth.uid(); rec jsonb;
 begin

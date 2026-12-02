@@ -27,6 +27,8 @@ interface Row {
   tag: Goal['tag'];
   weekdayMask: number | null;
   unit: string;
+  emoji: string;
+  step: string;
 }
 
 const MONTHS_GEN = [
@@ -56,6 +58,8 @@ const blankRow = (start: string): Row => ({
   tag: null,
   weekdayMask: null,
   unit: '',
+  emoji: '',
+  step: '1',
 });
 
 // Разложить веса поровну по строкам (единый helper, сумма = ровно 100).
@@ -83,6 +87,8 @@ const fromGoal = (g: Goal): Row => ({
   tag: g.tag ?? null,
   weekdayMask: g.weekdayMask ?? null,
   unit: g.unit ?? '',
+  emoji: g.emoji ?? '',
+  step: String(g.step ?? 1),
 });
 
 export interface SavePayload {
@@ -97,6 +103,7 @@ export function HorizonEditor({
   existing,
   defaultStart,
   addNew,
+  focusId,
   saving,
   serverError,
   onSave,
@@ -110,6 +117,7 @@ export function HorizonEditor({
   defaultStart: string;
   /** open with a fresh blank goal already prepended, ready to fill */
   addNew?: boolean;
+  focusId?: string;
   saving?: boolean;
   /** message from a failed save mutation (kept open so the user can retry) */
   serverError?: string | null;
@@ -149,12 +157,16 @@ export function HorizonEditor({
       row: r,
       title: r.title.trim(),
       target: parseDecimal(r.target),
+      step: parseDecimal(r.step),
       weight: parseWeight(r.weight),
     }));
     for (const p of parsed) {
+      if (focusId && p.row.id !== focusId) continue;
       if (!p.title) return setError(isTask ? 'У каждой задачи должно быть название' : 'У каждой привычки должно быть название');
       if (!isTask && (!Number.isFinite(p.target) || p.target <= 0))
         return setError(`Кол-во (> 0) для «${p.title || '—'}»`);
+      if (!isTask && (!Number.isFinite(p.step) || p.step <= 0))
+        return setError(`Укажи положительный шаг для «${p.title}»`);
       if (!isTask && scope === 'day' && p.row.weekdayMask === 0)
         return setError(`Выбери дни недели для «${p.title}»`);
       if (!isTask && (!Number.isFinite(p.weight) || p.weight < 0 || p.weight > 100))
@@ -164,7 +176,7 @@ export function HorizonEditor({
         if (p.row.endDate < p.row.startDate) return setError('Дата окончания не раньше начала');
       }
     }
-    if (!isTask && !validateWeights(parsed).ok)
+    if (!isTask && !focusId && !validateWeights(parsed).ok)
       return setError(`Сумма весов «${timeframeLabel[scope].toLowerCase()}» должна быть 100% (сейчас ${Math.round(sum)}%)`);
 
     // tasks: count is always 1 and weights split equally (single helper, sum = 100)
@@ -172,11 +184,14 @@ export function HorizonEditor({
     const updates: GoalUpdate[] = [];
     const creates: NewGoal[] = [];
     parsed.forEach((p, i) => {
+      if (focusId && p.row.id !== focusId) return;
       const target = isTask ? 1 : p.target;
       const weight = isTask ? taskWeights[i] : p.weight;
       const endDate = isTask && !p.row.id ? taskEnd(p.row.startDate) : p.row.endDate;
       const details = isTask ? { tag: p.row.tag ?? null } : {
         unit: p.row.unit.trim() || null,
+        emoji: p.row.emoji || null,
+        step: p.step,
         ...(scope === 'day' ? { weekdayMask: p.row.weekdayMask === 127 ? null : p.row.weekdayMask } : {}),
       };
       if (p.row.id) updates.push({ id: p.row.id, title: p.title, target, weight, endDate, ...details });
@@ -201,7 +216,7 @@ export function HorizonEditor({
           <Button title="Отмена" size="md" variant="secondary" fullWidth={false} onPress={onCancel} disabled={saving} />
         </View>
         <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-          <Pressable
+          {!focusId ? <Pressable
             disabled={saving}
             onPress={add}
             style={{
@@ -217,8 +232,8 @@ export function HorizonEditor({
             <Text variant="label" style={{ color }}>
               ＋ Ещё {isTask ? 'задача' : 'привычка'}
             </Text>
-          </Pressable>
-          {!isTask && rows.length > 1 ? (
+          </Pressable> : null}
+          {!isTask && !focusId && rows.length > 1 ? (
             <Pressable
               disabled={saving}
               onPress={distribute}
@@ -246,9 +261,9 @@ export function HorizonEditor({
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
         <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: color }} />
         <Text variant="heading" style={{ flex: 1 }}>
-          {isTask ? 'Задачи' : 'Привычки'} · {timeframeLabel[scope].toLowerCase()}
+          {isTask ? 'Задачи' : 'Цели'} · {timeframeLabel[scope].toLowerCase()}
         </Text>
-        {!isTask ? (
+        {!isTask && !focusId ? (
           <Text
             variant="caption"
             style={{ color: remaining === 0 ? c.success : remaining < 0 ? c.danger : c.textMuted }}>
@@ -256,7 +271,7 @@ export function HorizonEditor({
           </Text>
         ) : null}
       </View>
-      {!isTask ? (
+      {!isTask && !focusId ? (
         <ProgressBar
           progress={Math.min(1, sum / 100)}
           color={remaining < 0 ? c.danger : sum === 100 ? c.success : color}
@@ -270,7 +285,7 @@ export function HorizonEditor({
           : `Новые привычки начнутся с ${fmtDay(defaultStart)}.`}
       </Text>
 
-      {rows.map((r) => (
+      {rows.filter((row) => !focusId || row.id === focusId).map((r) => (
         <Card key={r.key}>
           <View style={{ gap: spacing.sm }}>
             {/* row 1: title + delete */}
@@ -283,22 +298,37 @@ export function HorizonEditor({
                   placeholder={isTask ? 'Название задачи' : 'Название привычки'}
                 />
               </View>
-              <Pressable
+              {!focusId ? <Pressable
                 disabled={saving}
                 onPress={() => remove(r.key)}
                 hitSlop={8}
                 style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1, padding: 4 })}>
                 <TrashIcon size={20} color={c.danger} strokeWidth={1.8} />
-              </Pressable>
+              </Pressable> : null}
             </View>
 
             {isTask ? <TaskTagPicker value={r.tag ?? null} onChange={(tag) => update(r.key, { tag })} disabled={saving} /> : null}
 
             {!isTask ? (
+              <View style={{ gap: spacing.sm }}>
+                <Text variant="label">Эмодзи</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
+                  {['🎯', '💧', '📚', '🏃', '🏋️', '🌿', '📝', '☀️', '🧘', '🎨', '🎵', '🌙'].map((emoji) => (
+                    <Chip key={emoji} label={emoji} active={(r.emoji || '🎯') === emoji} color={color}
+                      disabled={saving} onPress={() => update(r.key, { emoji })} />
+                  ))}
+                </View>
+              </View>
+            ) : null}
+            {!isTask ? (
               <View style={{ flexDirection: 'row', gap: spacing.sm }}>
                 <View style={{ flex: 1 }}>
                   <Input label="Количество" value={r.target} editable={!saving} keyboardType="decimal-pad"
                     onChangeText={(target) => update(r.key, { target })} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Input label="Шаг кнопки +" value={r.step} editable={!saving} keyboardType="decimal-pad"
+                    onChangeText={(step) => update(r.key, { step })} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Input label="Ед. измерения" value={r.unit} editable={!saving} maxLength={24}
@@ -327,7 +357,7 @@ export function HorizonEditor({
             ) : null}
             {!isTask ? (
               <View style={{ flexDirection: 'row', alignItems: 'flex-start', flexWrap: 'wrap', gap: spacing.sm }}>
-                <View style={{ width: 92 }}>
+                {!focusId ? <View style={{ width: 92 }}>
                   <Input
                     editable={!saving}
                     value={r.weight}
@@ -335,7 +365,7 @@ export function HorizonEditor({
                     keyboardType="numeric"
                     placeholder="вес %"
                   />
-                </View>
+                </View> : null}
                 <Chip disabled={saving} label="Навсегда" active={!r.endDate} color={color} onPress={() => update(r.key, { endDate: null })} />
                 <Chip
                   disabled={saving}

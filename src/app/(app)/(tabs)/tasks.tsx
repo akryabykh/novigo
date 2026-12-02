@@ -21,7 +21,6 @@ import { TaskActions } from '../../../features/goals/TaskActions';
 import { copyTaskIntoPeriod, createTaskInPeriod, isTaskDone, openTaskCounts } from '../../../features/goals/task-row-logic';
 import { TaskRow } from '../../../features/goals/TaskRow';
 import { filterTasksByTag, TASK_TAGS } from '../../../features/goals/task-tags';
-import { DaySummary } from '../../../features/statistics/DaySummary';
 import { useMoveTask, useSaveGoals, useSetRestDay, useWorkspace, type GoalUpdate } from '../../../features/queries';
 import { Button, Card, EmptyState, PlusIcon, Skeleton, Text } from '../../../ui/components';
 import { confirmAction } from '../../../ui/confirm';
@@ -128,9 +127,6 @@ function PersonalTasksScreen() {
       pendingTaskCounts={pendingTaskCounts}
       daysWithProgress={daysWithProgress}
       restDays={new Set(ws?.restDays ?? [])}
-      summary={scope === 'day' && ws && !editing
-        ? <DaySummary uid={uid} today={today} date={refDate} goals={ws.goals} logs={logs} restDay={isRestDay} />
-        : null}
       onSelectScope={(tf) => {
         cal.setScope(tf);
         setEditing(false);

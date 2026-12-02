@@ -14,6 +14,7 @@ export interface Profile {
 }
 
 export type AchievementCode =
+  | 'first_goal' // первая полностью выполненная цель
   | 'first_step' // первая отметка
   | 'week_streak' // 7 дней подряд
   | 'perfect_day' // 100% дневного кольца

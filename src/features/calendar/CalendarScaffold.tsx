@@ -20,7 +20,6 @@ const ORDER: Timeframe[] = ['day', 'week', 'month'];
 export function CalendarScaffold({
   cal,
   rings,
-  summary,
   emptyRings,
   pendingTaskCounts,
   daysWithProgress,
@@ -36,7 +35,6 @@ export function CalendarScaffold({
 }: {
   cal: Calendar;
   rings: Rings;
-  summary?: React.ReactNode;
   emptyRings?: Record<Timeframe, boolean>;
   pendingTaskCounts?: Record<Timeframe, number>;
   daysWithProgress: Set<string>;
@@ -148,8 +146,6 @@ export function CalendarScaffold({
                   );
                 })}
               </View>
-
-              {summary}
 
               {saveError ? (
                 <Pressable
