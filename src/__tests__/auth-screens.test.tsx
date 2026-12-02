@@ -6,28 +6,32 @@ import LoginScreen from '../app/(auth)/login';
 import RegisterScreen from '../app/(auth)/register';
 import CompleteProfileScreen from '../app/(auth)/complete-profile';
 import ForgotPasswordScreen from '../app/(auth)/forgot-password';
+import ResetPasswordScreen from '../app/(auth)/reset-password';
 import ProfileScreen from '../app/(app)/(tabs)/profile';
 import { Input, Button } from '../ui/components';
 import type { ReactElement } from 'react';
 
 const mockSignIn = jest.fn<() => Promise<void>>();
-const mockSignUp = jest.fn<() => Promise<void>>();
+const mockSignUp = jest.fn<() => Promise<'confirmed' | 'pending'>>();
+const mockConfirm = jest.fn<() => Promise<void>>();
+const mockVerifyRecovery = jest.fn<() => Promise<string>>();
+const mockFinishRecovery = jest.fn<() => Promise<void>>();
+const mockUpdatePassword = jest.fn<() => Promise<void>>();
 const mockReset = jest.fn<() => Promise<void>>();
 const mockComplete = jest.fn<() => Promise<unknown>>();
 const mockMutate = jest.fn();
 const mockSignOut = jest.fn<() => Promise<void>>();
-const mockSavePreferences = jest.fn<() => Promise<void>>();
-jest.mock('expo-router', () => ({ Link: 'Link', useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
+jest.mock('expo-router', () => ({ Link: 'Link', useLocalSearchParams: () => ({ token_hash: 'fixture' }), useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
 jest.mock('../features/auth/auth-provider', () => ({ useAuth: () => ({
   user: { id:'u1', email:'qa@novigo.test' }, signInWithPassword: mockSignIn, signUpWithPassword: mockSignUp,
-  sendPasswordReset: mockReset, completeProfile: mockComplete, updatePassword: jest.fn(), signOut: mockSignOut,
+  sendPasswordReset: mockReset, completeProfile: mockComplete, updatePassword: mockUpdatePassword,
+  confirmSignup: mockConfirm, verifyRecovery: mockVerifyRecovery, finishRecovery: mockFinishRecovery, signOut: mockSignOut,
 }) }));
 jest.mock('../features/queries', () => ({
   useProfile: () => ({ data: { firstName:'QA', lastName:'Local' } }),
   useUpdateNames: () => ({ mutate:mockMutate, isPending:false }),
 }));
 jest.mock('../features/preferences/FeaturePreferences', () => ({
-  useFeaturePreferences: () => ({ preferences: { tabs: ['tasks', 'counter'] }, ready: true, save: mockSavePreferences }),
   FEATURE_TABS: ['goals', 'tasks', 'counter'],
   UPCOMING_TABS: ['family', 'stopwatch'],
   FEATURE_TAB_LABELS: { tasks: 'Задачи', family: 'Семья', goals: 'Привычки', counter: 'Счётчик', stopwatch: 'Секундомер' },
@@ -75,6 +79,7 @@ test('incomplete profile rejects blank name; recovery displays send error', asyn
 test('profile validates name and passwords without making invalid writes',async()=>{
   await render(<ProfileScreen />); await input('Имя','   '); await press('Сохранить');
   expect(text()).toContain('Имя обязательно'); expect(mockMutate).not.toHaveBeenCalled();
+  await input('Текущий пароль','previous-password');
   await input('Новый пароль','short'); await press('Обновить пароль');
   expect(text()).toContain('Минимум 8 символов');
   await input('Новый пароль','test-password'); await input('Повторите пароль','different-password');
@@ -90,11 +95,40 @@ test('profile saves trimmed names and clears success when the draft changes', as
   await input('Имя','Unsaved'); expect(text()).not.toContain('Сохранено');
 });
 
-test('bottom tab preference changes only after pressing Save settings', async()=>{
-  mockSavePreferences.mockResolvedValue(undefined);
+test('registration waits for email confirmation before creating the profile', async () => {
+  mockSignUp.mockResolvedValue('pending');
+  mockConfirm.mockResolvedValue(undefined);
+  mockComplete.mockResolvedValue({ id: 'u1' });
+  await render(<RegisterScreen />);
+  await input('Email', 'new@novigo.test');
+  await input('Пароль', 'test-password');
+  await input('Повторите пароль', 'test-password');
+  await input('Имя', 'QA');
+  await press('Создать аккаунт');
+  expect(text()).toContain('Подтвердите почту');
+  expect(mockComplete).not.toHaveBeenCalled();
+  await input('Код из письма', '012345');
+  await press('Подтвердить');
+  expect(mockConfirm).toHaveBeenCalledWith('new@novigo.test', '012345');
+  expect(mockComplete).toHaveBeenCalledTimes(1);
+});
+
+test('recovery checks the token before changing the password for its account', async () => {
+  mockVerifyRecovery.mockResolvedValue('recovered');
+  await render(<ResetPasswordScreen />);
+  await input('Новый пароль', 'second-password');
+  await input('Повторите пароль', 'second-password');
+  await press('Сохранить пароль');
+  expect(mockVerifyRecovery).toHaveBeenCalledWith('fixture');
+  expect(mockFinishRecovery).toHaveBeenCalledWith('recovered', 'second-password');
+  expect(text()).toContain('Пароль обновлён.');
+});
+
+test('profile forwards the existing and new passwords together', async () => {
   await render(<ProfileScreen />);
-  await act(async()=>tree.root.findAll(n=>String(n.type)==='Switch').find(n=>n.props.accessibilityLabel==='Привычки')!.props.onValueChange(true));
-  expect(mockSavePreferences).not.toHaveBeenCalled();
-  await press('Сохранить настройки');
-  expect(mockSavePreferences).toHaveBeenCalledWith({tabs:['tasks','counter','goals']});
+  await input('Текущий пароль', 'previous-password');
+  await input('Новый пароль', 'second-password');
+  await input('Повторите пароль', 'second-password');
+  await press('Обновить пароль');
+  expect(mockUpdatePassword).toHaveBeenCalledWith('previous-password', 'second-password');
 });

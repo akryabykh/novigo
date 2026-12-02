@@ -24,6 +24,8 @@ export interface GoalRow {
   tag?: Goal['tag'];
   weekday_mask?: Goal['weekdayMask'];
   unit?: Goal['unit'];
+  habit_emoji?: string | null;
+  habit_step?: number | string | null;
 }
 export interface DailyLogRow {
   id: string;
@@ -64,6 +66,8 @@ export const toGoal = (r: GoalRow): Goal => ({
   tag: r.tag ?? null,
   weekdayMask: r.weekday_mask ?? null,
   unit: r.unit ?? null,
+  ...(r.habit_emoji == null ? {} : { emoji: r.habit_emoji }),
+  ...(r.habit_step == null ? {} : { step: num(r.habit_step) }),
 });
 
 export const toDailyLog = (r: DailyLogRow): DailyLog => ({

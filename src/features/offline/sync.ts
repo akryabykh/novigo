@@ -329,7 +329,7 @@ export async function resolveOfflineConflict(uid: string, choice: 'mine' | 'serv
           creates: localGoals.filter((g) => !remoteIds.has(g.id)).map((g) => ({
             id: g.id, kind: g.kind, timeframe: g.timeframe, title: g.title, target: g.target,
             weight: g.weight, startDate: g.startDate, endDate: g.endDate,
-            tag: g.tag, weekdayMask: g.weekdayMask, unit: g.unit,
+            tag: g.tag, weekdayMask: g.weekdayMask, unit: g.unit, emoji: g.emoji, step: g.step,
           })),
           deletes: [...new Set(deletes)],
         };

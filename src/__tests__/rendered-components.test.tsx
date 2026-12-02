@@ -44,19 +44,23 @@ test('Stepper clamps numeric entry and +/- at limits', async () => {
   expect(onChange).toHaveBeenLastCalledWith(1.5);
 });
 
-test('GoalRow caps the selected day at the remaining weekly target and hides controls read-only', async () => {
+test('GoalRow clamps a custom step to the remaining weekly amount and keeps settings read-only', async () => {
   jest.useFakeTimers().setSystemTime(new Date(2026, 8, 26, 12));
-  const goal = mkGoal({ id: 'g', timeframe: 'week', target: 3 });
+  const goal = mkGoal({ id: 'g', timeframe: 'week', target: 3, step: 0.7 });
   const onSave = jest.fn();
-  const props = { goal, logs: [log('g', '2026-09-25', 2)], date: '2026-09-26', onSave };
+  const props = { goal, logs: [log('g', '2026-09-25', 2.6)], date: '2026-09-26', onSave };
   await render(<GoalRow {...props} />);
-  await act(async () => hosts('Pressable')[1].props.onPress());
-  expect(onSave).toHaveBeenCalledWith('g', 1);
+  const plus = () => hosts('Pressable').find((item) => item.props.accessibilityLabel?.startsWith('Прибавить прогресс'));
+  await act(async () => plus()!.props.onPress());
+  expect(onSave).toHaveBeenCalledWith('g', 0.4);
   jest.setSystemTime(new Date(2026, 8, 28));
-  await act(async () => hosts('Pressable')[1].props.onPress());
+  await act(async () => plus()!.props.onPress());
   expect(onSave).toHaveBeenCalledTimes(1);
   await act(async () => tree.update(<GoalRow {...props} readOnly />));
-  expect(hosts('Pressable')).toHaveLength(0);
+  expect(plus()).toBeUndefined();
+  await act(async () => hosts('Pressable')[0].props.onPress());
+  expect(hosts('Modal')).toHaveLength(1);
+  expect(hosts('TextInput')).toHaveLength(0);
 });
 
 test('TaskRow clears completion on the recorded day and blocks read-only toggle', async () => {

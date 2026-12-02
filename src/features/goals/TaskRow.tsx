@@ -42,7 +42,7 @@ export function TaskRow({
   const openActions = (e: GestureResponderEvent) => handleActionPress(e, onActions);
 
   return (
-    <Card>
+    <Card style={{ minHeight: 68 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
         <Pressable onPress={toggle} disabled={readOnly}
           style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, opacity: readOnly && !done ? 0.6 : 1 }}>

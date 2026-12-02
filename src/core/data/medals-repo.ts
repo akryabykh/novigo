@@ -1,4 +1,5 @@
 import type { MedalPeriodResult } from '../../features/statistics/logic';
+import { readPages } from './pages';
 import { supabase } from './supabase';
 
 export async function finalizeMedalPeriods(timeZone: string): Promise<number> {
@@ -8,12 +9,11 @@ export async function finalizeMedalPeriods(timeZone: string): Promise<number> {
 }
 
 export async function listMedalResults(userId: string): Promise<MedalPeriodResult[]> {
-  const { data, error } = await supabase.from('medal_period_results')
+  const data = await readPages((from, to) => supabase.from('medal_period_results')
     .select('timeframe,period_start,period_end,completed,perfect,completion_percent,rest_day')
     .eq('user_id', userId)
-    .order('period_start', { ascending: true });
-  if (error) throw error;
-  return (data ?? []).map((row) => ({
+    .order('period_start', { ascending: true }).order('timeframe').range(from, to));
+  return data.map((row) => ({
     timeframe: row.timeframe as MedalPeriodResult['timeframe'],
     periodStart: row.period_start as string,
     periodEnd: row.period_end as string,

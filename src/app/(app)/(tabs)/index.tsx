@@ -6,7 +6,6 @@ import {
   canLogOn,
   computeRings,
   goalCurrent,
-  goalMaxOnDate,
   goalsForScope,
   isHabitScheduledOn,
   redistributeWeights,
@@ -18,7 +17,7 @@ import { useOptimisticLog } from '../../../features/calendar/useOptimisticLog';
 import { GoalRow } from '../../../features/goals/GoalRow';
 import { HorizonEditor, type SavePayload } from '../../../features/goals/HorizonEditor';
 import { useSaveGoals, useWorkspace, type GoalUpdate } from '../../../features/queries';
-import { Button, EmptyState, GearIcon, PlusIcon, ProgressBar, Skeleton, Text } from '../../../ui/components';
+import { EmptyState, GearIcon, PlusIcon, ProgressBar, Skeleton, Text } from '../../../ui/components';
 import { confirmAction } from '../../../ui/confirm';
 import { radius, spacing, timeframeColor, timeframeLabel } from '../../../ui/theme';
 import { useColors } from '../../../ui/theme-provider';
@@ -43,6 +42,7 @@ export default function HomeScreen() {
 
   const [editing, setEditing] = useState(false);
   const [addNew, setAddNew] = useState(false);
+  const [focusId, setFocusId] = useState<string>();
 
   const logs = useMemo(() => ws?.logs ?? [], [ws]);
   // this screen shows only real goals (kind === 'goal'); tasks live on the Tasks tab
@@ -66,16 +66,12 @@ export default function HomeScreen() {
     return da - db;
   });
   const writable = (g: Goal) => canLogOn(g, refDate, today);
-  const writableSelected = visibleGoals.filter(writable);
   const completed = visibleGoals.filter((goal) => goalCurrent(goal, logs, refDate) >= goal.target).length;
   const hasAnyGoals = goals.length > 0;
 
-  // bulk actions only touch goals that are writable on this date (item 2)
-  const fillAll = () => writableSelected.forEach((g) => logValue(g.id, refDate, goalMaxOnDate(g, logs, refDate)));
-  const clearAll = () => writableSelected.forEach((g) => logValue(g.id, refDate, 0));
-
   const closeEditor = () => {
     setEditing(false);
+    setFocusId(undefined);
     setAddNew(false);
   };
   const openAdd = () => {
@@ -84,10 +80,11 @@ export default function HomeScreen() {
     setAddNew(true);
     setEditing(true);
   };
-  const openEdit = () => {
+  const openEdit = (id?: string) => {
     if (saveGoals.isPending) return;
     saveGoals.reset();
     setAddNew(false);
+    setFocusId(id);
     setEditing(true);
   };
   const submitHorizon = (payload: SavePayload) => saveGoals.mutate(payload, { onSuccess: closeEditor });
@@ -126,6 +123,7 @@ export default function HomeScreen() {
           existing={selectedGoals}
           defaultStart={refDate > today ? refDate : today}
           addNew={addNew}
+          focusId={focusId}
           onSave={submitHorizon}
           onCancel={closeEditor}
           saving={saveGoals.isPending}
@@ -137,14 +135,14 @@ export default function HomeScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
             <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: timeframeColor[scope] }} />
             <Text variant="heading" style={{ flex: 1 }}>
-              Привычки · {timeframeLabel[scope].toLowerCase()}
+              Цели · {timeframeLabel[scope].toLowerCase()}
             </Text>
             {hasAnyGoals ? (
               <>
                 <Pressable
-                  onPress={openEdit}
+                  onPress={() => openEdit()}
                   accessibilityRole="button"
-                  accessibilityLabel="Настроить привычки"
+                  accessibilityLabel="Настроить цели"
                   hitSlop={6}
                   style={({ pressed }) => ({
                     width: 34,
@@ -182,9 +180,9 @@ export default function HomeScreen() {
           {!hasAnyGoals ? (
             <EmptyState
               emoji="🎯"
-              title="Первая привычка"
+              title="Первая цель"
               subtitle="Выбери расписание и отмечай прогресс по ходу дня."
-              ctaTitle="Добавить привычку"
+              ctaTitle="Добавить цель"
               onCta={openAdd}
             />
           ) : (
@@ -205,29 +203,17 @@ export default function HomeScreen() {
                   date={refDate}
                   readOnly={!writable(g)}
                   onSave={writable(g) ? (id, v) => logValue(id, refDate, v) : undefined}
+                  onEdit={() => openEdit(g.id)}
                   onDelete={() => deleteGoal(g)}
                 />
               ))}
 
               {visibleGoals.length === 0 ? (
                 <Text variant="body" tone="muted">
-                  На выбранный период привычек нет.
+                  На выбранный период целей нет.
                 </Text>
               ) : null}
 
-              {/* bulk actions for the selected day (writable goals only) */}
-              {writableSelected.length > 0 ? (
-                <View style={{ flexDirection: 'row', gap: spacing.md }}>
-                  <View style={{ flex: 1 }}>
-                    <Button title="Выполнить всё" variant="secondary" size="md"
-                      style={{ paddingHorizontal: spacing.sm }} onPress={fillAll} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Button title="Очистить" variant="ghost" size="md"
-                      style={{ paddingHorizontal: spacing.sm }} onPress={clearAll} />
-                  </View>
-                </View>
-              ) : null}
             </View>
           )}
         </>

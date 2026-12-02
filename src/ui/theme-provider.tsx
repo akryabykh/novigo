@@ -54,6 +54,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const scheme: ColorScheme = colorScheme === 'dark' ? 'dark' : 'light';
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const background = colorsFor(scheme).bg;
+    document.documentElement.style.backgroundColor = background;
+    document.documentElement.style.colorScheme = scheme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background);
+  }, [scheme]);
+
   return (
     <ThemeContext.Provider
       value={{ ready, scheme, preference, setPreference, colors: colorsFor(scheme) }}>

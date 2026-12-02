@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { qk } from '../../core/query';
@@ -10,7 +10,7 @@ import { Button, Input, Logo, Screen, Text } from '../../ui/components';
 import { spacing } from '../../ui/theme';
 
 export default function RegisterScreen() {
-  const { signUpWithPassword, completeProfile } = useAuth();
+  const { signUpWithPassword, completeProfile, confirmSignup, resendSignup } = useAuth();
   const router = useRouter();
   const qc = useQueryClient();
 
@@ -20,8 +20,34 @@ export default function RegisterScreen() {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [middleName, setMiddleName] = useState('');
+  const [pendingEmail, setPendingEmail] = useState<string>();
+  const [verified, setVerified] = useState(false);
+  const [code, setCode] = useState('');
+  const [resendUntil, setResendUntil] = useState(0);
+  const [seconds, setSeconds] = useState(0);
+  const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!resendUntil) return;
+    const interval = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000));
+      setSeconds(remaining);
+      if (!remaining) clearInterval(interval);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [resendUntil]);
+
+  const startWait = () => {
+    setResendUntil(Date.now() + 60_000);
+    setSeconds(60);
+  };
+  const finish = async () => {
+    const profile = await completeProfile({ firstName, lastName, middleName });
+    qc.setQueryData(qk.profile(profile.id), profile);
+    router.replace('/(app)/(tabs)/tasks');
+  };
 
   const submit = async () => {
     setError(null);
@@ -36,10 +62,16 @@ export default function RegisterScreen() {
 
     setLoading(true);
     try {
-      await signUpWithPassword(email, password);
-      const profile = await completeProfile({ firstName, lastName, middleName });
-      qc.setQueryData(qk.profile(profile.id), profile);
-      router.replace('/(app)');
+      const status = await signUpWithPassword(e.data, password);
+      if (status === 'pending') {
+        setPendingEmail(e.data);
+        setNotice(undefined);
+        setCode('');
+        startWait();
+        return;
+      }
+      setVerified(true);
+      await finish();
     } catch (err: any) {
       const msg = String(err?.message ?? '');
       if (msg.toLowerCase().includes('already') || msg.includes('registered')) {
@@ -51,6 +83,65 @@ export default function RegisterScreen() {
       setLoading(false);
     }
   };
+
+  const verify = async () => {
+    if (!pendingEmail && !verified) return;
+    if (!verified && !/^\d{6,8}$/.test(code.trim())) return setError('Введите код из письма.');
+    setLoading(true);
+    setError(null);
+    try {
+      if (!verified && pendingEmail) {
+        await confirmSignup(pendingEmail, code.trim());
+        setVerified(true);
+      }
+      await finish();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Не удалось завершить регистрацию.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resend = async () => {
+    if (!pendingEmail || seconds || loading) return;
+    setLoading(true);
+    setError(null);
+    setNotice(undefined);
+    try {
+      await resendSignup(pendingEmail);
+      startWait();
+      setNotice('Новый код запрошен. Проверьте входящие и спам.');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Не удалось запросить код.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (pendingEmail || verified) {
+    return (
+      <Screen>
+        <View style={{ paddingTop: spacing['2xl'], gap: spacing.md }}>
+          <Logo size={34} />
+          <Text variant="title">{verified ? 'Завершить регистрацию' : 'Подтвердите почту'}</Text>
+          {!verified ? <>
+            <Text tone="muted">Введите код из письма на {pendingEmail}.</Text>
+            <Input label="Код из письма" value={code} onChangeText={setCode} editable={!loading}
+              keyboardType="number-pad" autoComplete="one-time-code" maxLength={8} />
+          </> : null}
+          {error ? <Text variant="caption" tone="danger">{error}</Text> : null}
+          {notice ? <Text variant="caption" tone="muted">{notice}</Text> : null}
+          <Button title={verified ? 'Продолжить' : 'Подтвердить'} onPress={verify} loading={loading} />
+          {!verified ? <>
+            <Button title={seconds ? `Повторить через ${seconds} с` : 'Отправить код повторно'}
+              variant="secondary" onPress={resend} disabled={!!seconds || loading} />
+            <Button title="Исправить адрес" variant="ghost" disabled={loading}
+              onPress={() => { setPendingEmail(undefined); setError(null); }} />
+          </> : null}
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen>

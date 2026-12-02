@@ -10,13 +10,14 @@ const dist = join(process.cwd(), 'dist');
 copyFileSync(join(process.cwd(), 'assets/images/icon.png'), join(dist, 'novigo-icon-blue-v2.png'));
 writeFileSync(join(dist, 'manifest.webmanifest'), JSON.stringify({
   name: 'Novigo', short_name: 'Novigo', start_url: '/', scope: '/', display: 'standalone',
-  background_color: '#ffffff', theme_color: '#208AEF',
+  background_color: '#FAFAFB', theme_color: '#FAFAFB',
   icons: [{ src: '/novigo-icon-blue-v2.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' }],
 }));
 
 const indexPath = join(dist, 'index.html');
 const html = readFileSync(indexPath, 'utf8')
-  .replace('</head>', '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/novigo-icon-blue-v2.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Novigo"></head>')
+  .replace(/(<meta name="viewport" content="[^"]+)(")/, '$1, viewport-fit=cover$2')
+  .replace('</head>', '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/novigo-icon-blue-v2.png"><meta name="theme-color" content="#FAFAFB"><meta name="apple-mobile-web-app-status-bar-style" content="default"><style>html{margin:0;overscroll-behavior-y:none;background-color:#FAFAFB} @media(prefers-color-scheme:dark){html{background-color:#0B0B0F}}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Novigo"></head>')
   .replace('</body>', '<script>window.addEventListener("load", () => { if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); });</script></body>');
 writeFileSync(indexPath, html);
 

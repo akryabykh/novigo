@@ -60,6 +60,23 @@ function streaks(results: MedalPeriodResult[], timeframe: Timeframe) {
   return { best, streak, previous };
 }
 
+export const DAILY_MILESTONES = [1, 2, 3, 7, 14, 30, 60, 100] as const;
+
+export function dailySeries(results: MedalPeriodResult[], today: string) {
+  const closed = results.filter((period) => period.timeframe === 'day' && period.periodEnd < today);
+  const { best, streak, previous } = streaks(closed, 'day');
+  const current = previous === addDays(today, -1) ? streak : 0;
+  const next = DAILY_MILESTONES.find((milestone) => milestone > best);
+  return {
+    current,
+    best,
+    next,
+    remaining: next === undefined ? 0 : next - current,
+    perfectDay: closed.some(isPerfectPeriod),
+    tenDays: closed.filter((period) => period.completed).length >= 10,
+  };
+}
+
 export function nextDailyMedal(results: MedalPeriodResult[], today: string) {
   const { best, streak, previous } = streaks(results.filter((result) => result.periodEnd < today), 'day');
   const { silver, gold } = MEDAL_THRESHOLDS.day;

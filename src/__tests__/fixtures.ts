@@ -5,6 +5,7 @@ let seq = 0;
 
 export function mkGoal(p: Partial<Goal> & { timeframe: Timeframe }): Goal {
   return {
+    ...p,
     id: p.id ?? `g${seq++}`,
     userId: p.userId ?? 'u1',
     kind: (p.kind ?? 'goal') as GoalKind,
