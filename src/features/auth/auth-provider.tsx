@@ -2,18 +2,20 @@ import type { Session, User } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
-import { createProfile, getProfile, supabase } from '../../core/data';
+import { createProfile, getProfile, passwordRecoveryAuth, supabase } from '../../core/data';
 import type { Profile } from '../../core/domain';
 
 interface AuthContextValue {
   session: Session | null;
   user: User | null;
   initializing: boolean;
+  recoveryUserId: string | undefined;
   signInWithPassword: (email: string, password: string) => Promise<void>;
   signUpWithPassword: (email: string, password: string) => Promise<'confirmed' | 'pending'>;
   confirmSignup: (email: string, code: string) => Promise<void>;
   resendSignup: (email: string) => Promise<void>;
   verifyRecovery: (tokenHash: string) => Promise<string>;
+  verifyRecoverySession: (tokens: { access_token: string; refresh_token: string }) => Promise<string>;
   finishRecovery: (userId: string, password: string) => Promise<void>;
   /** create the profile row with the user's name (after sign up); returns it */
   completeProfile: (name: { firstName: string; lastName?: string; middleName?: string }) => Promise<Profile>;
@@ -32,6 +34,8 @@ function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
   ]);
 }
 const SLOW = 'Сервер долго не отвечает — попробуйте ещё раз.';
+const RECOVERY_URL = new URL('/reset-password',
+  process.env.EXPO_PUBLIC_NOVIGO_URL || 'https://novigo-orpin.vercel.app').href;
 
 async function cachedOfflineSession(): Promise<Session | null> {
   if (typeof navigator === 'undefined' || navigator.onLine !== false) return null;
@@ -45,14 +49,17 @@ async function cachedOfflineSession(): Promise<Session | null> {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [initializing, setInitializing] = useState(true);
+  const [recoveryUserId, setRecoveryUserId] = useState<string>();
 
   useEffect(() => {
     withTimeout(supabase.auth.getSession(), 15000, SLOW)
       .then(async ({ data }) => setSession(data.session ?? await cachedOfflineSession()))
       .catch(async () => setSession(await cachedOfflineSession()))
       .finally(() => setInitializing(false));
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
       setSession(next);
+      const nextId = next?.user.id;
+      setRecoveryUserId((current) => event === 'PASSWORD_RECOVERY' ? nextId : current === nextId ? current : undefined);
     });
     const onReconnect = () => { void supabase.auth.getSession().then(({ data }) => { if (data.session) setSession(data.session); }).catch(() => {}); };
     if (typeof window !== 'undefined') window.addEventListener('online', onReconnect);
@@ -108,7 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const sendPasswordReset = async (email: string) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+    const { error } = await passwordRecoveryAuth.resetPasswordForEmail(email.trim(), { redirectTo: RECOVERY_URL });
     if (error) throw error;
   };
 
@@ -122,6 +129,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const verifyRecovery = async (tokenHash: string) => {
     const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
+    if (error || !data.session) throw new Error('Ссылка недействительна или истекла. Запросите новое письмо.');
+    return data.session.user.id;
+  };
+
+  const verifyRecoverySession: AuthContextValue['verifyRecoverySession'] = async (tokens) => {
+    const { data, error } = await supabase.auth.setSession(tokens);
     if (error || !data.session) throw new Error('Ссылка недействительна или истекла. Запросите новое письмо.');
     return data.session.user.id;
   };
@@ -145,11 +158,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         session,
         user: session?.user ?? null,
         initializing,
+        recoveryUserId,
         signInWithPassword,
         signUpWithPassword,
         confirmSignup,
         resendSignup,
         verifyRecovery,
+        verifyRecoverySession,
         finishRecovery,
         completeProfile,
         sendPasswordReset,

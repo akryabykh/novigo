@@ -6,6 +6,7 @@ import LoginScreen from '../app/(auth)/login';
 import RegisterScreen from '../app/(auth)/register';
 import CompleteProfileScreen from '../app/(auth)/complete-profile';
 import ForgotPasswordScreen from '../app/(auth)/forgot-password';
+import { readRecoveryFragment } from '../features/auth/recovery-link';
 import ResetPasswordScreen from '../app/(auth)/reset-password';
 import ProfileScreen from '../app/(app)/(tabs)/profile';
 import { Input, Button } from '../ui/components';
@@ -131,4 +132,12 @@ test('profile forwards the existing and new passwords together', async () => {
   await input('Повторите пароль', 'second-password');
   await press('Обновить пароль');
   expect(mockUpdatePassword).toHaveBeenCalledWith('previous-password', 'second-password');
+});
+
+test('a standard recovery email can carry proof without a verifier from the first browser', () => {
+  expect(readRecoveryFragment('#type=recovery&access_token=test-access&refresh_token=test-refresh')).toMatchObject({
+    session: { access_token: 'test-access', refresh_token: 'test-refresh' }, expired: false,
+  });
+  expect(readRecoveryFragment('#type=signup&access_token=test-access&refresh_token=test-refresh').session).toBeNull();
+  expect(readRecoveryFragment('#error_code=otp_expired').expired).toBe(true);
 });

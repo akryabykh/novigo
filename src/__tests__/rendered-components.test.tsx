@@ -63,6 +63,27 @@ test('GoalRow clamps a custom step to the remaining weekly amount and keeps sett
   expect(hosts('TextInput')).toHaveLength(0);
 });
 
+test('GoalRow edits its draft beside the ring before saving the selected day', async () => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 8, 26, 12));
+  const goal = mkGoal({ id: 'g', timeframe: 'week', target: 2, step: 0.2 });
+  const onSave = jest.fn();
+  const adjust = (label: string) => hosts('Pressable').find(node => node.props.accessibilityLabel === label)!;
+  await render(<GoalRow goal={goal} logs={[log('g', '2026-09-25', 1.5), log('g', '2026-09-26', 0.2)]}
+    date="2026-09-26" onSave={onSave} />);
+  await act(async () => hosts('Pressable')[0].props.onPress());
+  const plus = 'Увеличить значение';
+  await act(async () => adjust(plus).props.onPress());
+  await act(async () => adjust(plus).props.onPress());
+  expect(hosts('TextInput')[0].props.value).toBe('0,5');
+  expect(adjust(plus).props.disabled).toBe(true);
+  await act(async () => adjust('Уменьшить значение').props.onPress());
+  expect(hosts('TextInput')[0].props.value).toBe('0,3');
+  expect(onSave).not.toHaveBeenCalled();
+  const save = tree.root.findAllByType(Button).find(node => node.props.title === 'Сохранить отметку')!;
+  await act(async () => save.props.onPress());
+  expect(onSave).toHaveBeenCalledWith('g', 0.3);
+});
+
 test('TaskRow clears completion on the recorded day and blocks read-only toggle', async () => {
   jest.useFakeTimers().setSystemTime(new Date(2026, 8, 26, 12));
   const task = mkGoal({ id: 't', kind: 'task', timeframe: 'week' });

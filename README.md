@@ -75,8 +75,8 @@ npx expo start --web
 
 1. В Supabase откройте **SQL Editor → New query** и выполните весь файл `supabase/migrations/0021_habit_card_preferences.sql`. Он добавляет эмодзи и шаг целей. Колонки расписания из `0020` добавятся автоматически, если их ещё нет.
 2. В GitHub Desktop закоммитьте изменения в `dev`, отправьте ветку, создайте PR и слейте в `main`. В Vercel дождитесь статуса **Ready** у сборки из `main`.
-3. В Supabase настройте отправку через [свой почтовый сервис](https://supabase.com/docs/guides/auth/auth-smtp) и лимит писем для ожидаемого числа регистраций за час. В **Authentication → URL Configuration** укажите рабочий адрес Novigo без слеша на конце в **Site URL**.
-4. В **Authentication → Email Templates** установите эти шаблоны.
+3. В Supabase настройте отправку через [свой почтовый сервис](https://supabase.com/docs/guides/auth/auth-smtp) и лимит писем для ожидаемого числа регистраций за час. В **Authentication → URL Configuration** укажите рабочий адрес Novigo без слеша на конце в **Site URL**. В **Redirect URLs** добавьте точный адрес `https://novigo-orpin.vercel.app/reset-password`.
+4. При подключённом SMTP в **Authentication → Email Templates** установите эти шаблоны. Со стандартным шаблоном сброса тоже работает переход на «Новый пароль» с адресом из предыдущего шага.
 
    **Confirm signup**
    ```html
