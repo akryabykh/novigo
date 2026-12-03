@@ -51,6 +51,15 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, readOnly }
     onSave?.(goal.id, next);
   };
   const close = () => setDraft(null);
+  const parsedDraft = parseDecimal(draft ?? '');
+  const draftValue = Number.isFinite(parsedDraft) ? Math.max(0, Math.min(round(parsedDraft), maximum)) : logged;
+  const draftTotal = round(current - logged + draftValue);
+  const draftAmount = `${formatProgress(draftTotal)}/${formatProgress(goal.target)}${unit}`;
+  const step = goal.step ?? 1;
+  const stepDraft = (direction: 1 | -1) => {
+    const next = Math.max(0, Math.min(round(draftValue + direction * step), maximum));
+    setDraft(String(next).replace('.', ','));
+  };
 
   return (
     <>
@@ -74,7 +83,7 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, readOnly }
             </View>
           ) : writable ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`Прибавить прогресс: ${goal.title}`}
-              onPress={() => setValue(logged + (goal.step ?? 1))}
+              onPress={() => setValue(logged + step)}
               style={({ pressed }) => ({ width: 44, height: 44, borderRadius: radius.full,
                 alignItems: 'center', justifyContent: 'center', backgroundColor: c.accentSoft, opacity: pressed ? 0.7 : 1 })}>
               <PlusIcon color={c.accentStrong} size={22} />
@@ -85,14 +94,18 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, readOnly }
       {draft !== null ? (
         <BottomSheet title={`${goal.emoji || '🎯'} ${goal.title}`} onClose={close}>
           <View style={{ alignItems: 'center', gap: spacing.sm }}>
-            <ProgressRing progress={progress} color={color} size={130} />
-            <Text variant="label" tone="muted">{scheduleLabel(goal)} · {amount}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.lg }}>
+              {writable ? <DraftStep direction={-1} disabled={draftValue <= 0} onPress={() => stepDraft(-1)} /> : null}
+              <ProgressRing progress={draftTotal / goal.target} color={color} size={112} />
+              {writable ? <DraftStep direction={1} disabled={draftValue >= maximum} onPress={() => stepDraft(1)} /> : null}
+            </View>
+            <Text variant="label" tone="muted">{scheduleLabel(goal)} · {draftAmount}</Text>
           </View>
           {writable ? <>
             <Input label={goal.timeframe === 'day' ? 'Значение за день' : 'Вклад этого дня'} value={draft}
               onChangeText={setDraft} keyboardType="decimal-pad" />
-            <Button title="Сохранить отметку" disabled={!Number.isFinite(parseDecimal(draft))}
-              onPress={() => { setValue(parseDecimal(draft)); close(); }} />
+            <Button title="Сохранить отметку" disabled={!Number.isFinite(parsedDraft)}
+              onPress={() => { setValue(draftValue); close(); }} />
           </> : null}
           {onEdit ? <Button title="Редактировать цель" variant="secondary"
             onPress={() => { close(); onEdit(); }} /> : null}
@@ -101,5 +114,25 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, readOnly }
         </BottomSheet>
       ) : null}
     </>
+  );
+}
+
+function DraftStep({ direction, disabled, onPress }: {
+  direction: 1 | -1;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const c = useColors();
+  return (
+    <Pressable accessibilityRole="button" disabled={disabled}
+      accessibilityLabel={direction === 1 ? 'Увеличить значение' : 'Уменьшить значение'}
+      accessibilityState={{ disabled }} onPress={onPress}
+      style={({ pressed }) => ({
+        width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
+        borderRadius: radius.full, backgroundColor: disabled ? c.surfaceAlt : c.accentSoft,
+        opacity: pressed ? 0.68 : 1,
+      })}>
+      <Text variant="heading" tone={disabled ? 'muted' : 'accent'}>{direction === 1 ? '+' : '−'}</Text>
+    </Pressable>
   );
 }

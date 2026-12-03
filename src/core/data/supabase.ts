@@ -54,8 +54,11 @@ export const supabase = createClient(clientUrl, anonKey || 'placeholder', {
     storageKey: 'sb-novigo-auth',
     autoRefreshToken: true,
     persistSession: true,
-    // On web we must read the recovery/confirm token from the URL hash.
-    detectSessionInUrl: Platform.OS === 'web',
+    detectSessionInUrl: Platform.OS === 'web' ? (url, params) => {
+      // The reset screen validates and clears recovery fragments itself.
+      if (url.pathname === '/reset-password' && params.type === 'recovery' && params.access_token) return false;
+      return Boolean(params.access_token || params.error || params.error_description || params.error_code);
+    } : false,
     flowType: 'pkce',
     // No-op lock: the default navigator.locks-based lock can deadlock on web
     // (auth + queries hang forever). We run single-user, so cross-tab locking
@@ -64,3 +67,16 @@ export const supabase = createClient(clientUrl, anonKey || 'placeholder', {
   },
   global: { fetch: fetchWithTimeout },
 });
+
+// The built-in recovery email can open on a different browser/device. Keep
+// this request independent of the login client's locally stored PKCE verifier.
+export const passwordRecoveryAuth = createClient(clientUrl, anonKey || 'placeholder', {
+  auth: {
+    storageKey: 'sb-novigo-recovery-request',
+    flowType: 'implicit',
+    autoRefreshToken: false,
+    persistSession: false,
+    detectSessionInUrl: false,
+  },
+  global: { fetch: fetchWithTimeout },
+}).auth;
