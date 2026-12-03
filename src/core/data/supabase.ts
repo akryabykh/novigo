@@ -5,6 +5,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 
+import { readRecoveryLink, RESET_PASSWORD_PATH, type RecoveryLink } from './recovery-link';
+
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
 
@@ -24,6 +26,28 @@ function resolveClientUrl(): string {
   return url || 'https://placeholder.supabase.co';
 }
 const clientUrl = resolveClientUrl();
+const authStorageKey = 'sb-novigo-auth';
+const recoveryStorageKey = 'sb-novigo-recovery-request';
+const legacyVerifierKey = `${authStorageKey}-code-verifier`;
+const recoveryVerifierKey = `${recoveryStorageKey}-code-verifier`;
+
+function captureRecoveryLink(): RecoveryLink | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  const url = new URL(window.location.href);
+  let legacyRecoveryVerifier = false;
+  if (url.searchParams.has('code')) {
+    try {
+      legacyRecoveryVerifier = String(JSON.parse(window.localStorage.getItem(legacyVerifierKey) ?? 'null')).endsWith('/recovery');
+    } catch { /* Storage may be blocked in the browser. */ }
+  }
+  const link = readRecoveryLink(url, legacyRecoveryVerifier);
+  if (link) window.history.replaceState(window.history.state, '', RESET_PASSWORD_PATH);
+  return link;
+}
+
+// Capture old email redirects before the regular client can treat them as a login.
+export let initialRecoveryLink = captureRecoveryLink();
+export function clearInitialRecoveryLink() { initialRecoveryLink = null; }
 
 // Free-tier Supabase compute sleeps when idle; the first request after a pause can
 // stall until the DB wakes. The default fetch waits forever, so a single stalled
@@ -51,14 +75,10 @@ export const supabase = createClient(clientUrl, anonKey || 'placeholder', {
     storage: AsyncStorage,
     // Stable key so the session survives the web URL being the proxy origin
     // (otherwise supabase-js derives the key from the URL and they'd diverge).
-    storageKey: 'sb-novigo-auth',
+    storageKey: authStorageKey,
     autoRefreshToken: true,
     persistSession: true,
-    detectSessionInUrl: Platform.OS === 'web' ? (url, params) => {
-      // The reset screen validates and clears recovery fragments itself.
-      if (url.pathname === '/reset-password' && params.type === 'recovery' && params.access_token) return false;
-      return Boolean(params.access_token || params.error || params.error_description || params.error_code);
-    } : false,
+    detectSessionInUrl: Platform.OS === 'web' && !initialRecoveryLink,
     flowType: 'pkce',
     // No-op lock: the default navigator.locks-based lock can deadlock on web
     // (auth + queries hang forever). We run single-user, so cross-tab locking
@@ -68,12 +88,40 @@ export const supabase = createClient(clientUrl, anonKey || 'placeholder', {
   global: { fetch: fetchWithTimeout },
 });
 
-// The built-in recovery email can open on a different browser/device. Keep
-// this request independent of the login client's locally stored PKCE verifier.
+// Recovery lives in memory. An older PKCE link may use the original browser's
+// recovery verifier, but it must never populate the persisted login client.
+const recoveryStorage = new Map<string, string>();
+async function readLegacyRecoveryVerifier() {
+  try {
+    const raw = await AsyncStorage.getItem(legacyVerifierKey);
+    return raw && String(JSON.parse(raw)).endsWith('/recovery') ? raw : null;
+  } catch { return null; }
+}
+
 export const passwordRecoveryAuth = createClient(clientUrl, anonKey || 'placeholder', {
   auth: {
-    storageKey: 'sb-novigo-recovery-request',
+    storageKey: recoveryStorageKey,
+    storage: {
+      getItem: async (key) => {
+        return key === recoveryVerifierKey ? readLegacyRecoveryVerifier() : recoveryStorage.get(key) ?? null;
+      },
+      setItem: (key, value) => { recoveryStorage.set(key, value); },
+      removeItem: async (key) => {
+        recoveryStorage.delete(key);
+        if (key === recoveryVerifierKey && await readLegacyRecoveryVerifier()) await AsyncStorage.removeItem(legacyVerifierKey);
+      },
+    },
     flowType: 'implicit',
+    autoRefreshToken: false,
+    persistSession: true,
+    detectSessionInUrl: false,
+  },
+  global: { fetch: fetchWithTimeout },
+}).auth;
+
+export const passwordCheckAuth = createClient(clientUrl, anonKey || 'placeholder', {
+  auth: {
+    storageKey: 'sb-novigo-password-check',
     autoRefreshToken: false,
     persistSession: false,
     detectSessionInUrl: false,

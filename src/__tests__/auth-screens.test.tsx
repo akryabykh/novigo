@@ -6,7 +6,7 @@ import LoginScreen from '../app/(auth)/login';
 import RegisterScreen from '../app/(auth)/register';
 import CompleteProfileScreen from '../app/(auth)/complete-profile';
 import ForgotPasswordScreen from '../app/(auth)/forgot-password';
-import { readRecoveryFragment } from '../features/auth/recovery-link';
+import { readRecoveryLink } from '../core/data/recovery-link';
 import ResetPasswordScreen from '../app/(auth)/reset-password';
 import ProfileScreen from '../app/(app)/(tabs)/profile';
 import { Input, Button } from '../ui/components';
@@ -17,11 +17,12 @@ const mockSignUp = jest.fn<() => Promise<'confirmed' | 'pending'>>();
 const mockConfirm = jest.fn<() => Promise<void>>();
 const mockVerifyRecovery = jest.fn<() => Promise<string>>();
 const mockFinishRecovery = jest.fn<() => Promise<void>>();
-const mockUpdatePassword = jest.fn<() => Promise<void>>();
+const mockUpdatePassword = jest.fn<(current: string, next: string) => Promise<void>>();
 const mockReset = jest.fn<() => Promise<void>>();
 const mockComplete = jest.fn<() => Promise<unknown>>();
 const mockMutate = jest.fn();
 const mockSignOut = jest.fn<() => Promise<void>>();
+jest.mock('../core/data/supabase', () => ({ initialRecoveryLink: null, clearInitialRecoveryLink: jest.fn() }));
 jest.mock('expo-router', () => ({ Link: 'Link', useLocalSearchParams: () => ({ token_hash: 'fixture' }), useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
 jest.mock('../features/auth/auth-provider', () => ({ useAuth: () => ({
   user: { id:'u1', email:'qa@novigo.test' }, signInWithPassword: mockSignIn, signUpWithPassword: mockSignUp,
@@ -120,7 +121,7 @@ test('recovery checks the token before changing the password for its account', a
   await input('Новый пароль', 'second-password');
   await input('Повторите пароль', 'second-password');
   await press('Сохранить пароль');
-  expect(mockVerifyRecovery).toHaveBeenCalledWith('fixture');
+  expect(mockVerifyRecovery).toHaveBeenCalledWith({ tokenHash: 'fixture' });
   expect(mockFinishRecovery).toHaveBeenCalledWith('recovered', 'second-password');
   expect(text()).toContain('Пароль обновлён.');
 });
@@ -134,10 +135,27 @@ test('profile forwards the existing and new passwords together', async () => {
   expect(mockUpdatePassword).toHaveBeenCalledWith('previous-password', 'second-password');
 });
 
-test('a standard recovery email can carry proof without a verifier from the first browser', () => {
-  expect(readRecoveryFragment('#type=recovery&access_token=test-access&refresh_token=test-refresh')).toMatchObject({
-    session: { access_token: 'test-access', refresh_token: 'test-refresh' }, expired: false,
-  });
-  expect(readRecoveryFragment('#type=signup&access_token=test-access&refresh_token=test-refresh').session).toBeNull();
-  expect(readRecoveryFragment('#error_code=otp_expired').expired).toBe(true);
+test('the profile shows a wrong current password without reporting a successful change', async () => {
+  mockUpdatePassword.mockRejectedValueOnce(new Error('Текущий пароль неверный.'));
+  await render(<ProfileScreen />);
+  await input('Текущий пароль', 'wrong-password');
+  await input('Новый пароль', 'second-password');
+  await input('Повторите пароль', 'second-password');
+  await press('Обновить пароль');
+  expect(text()).toContain('Текущий пароль неверный.');
+  expect(text()).not.toContain('Пароль обновлён');
+});
+
+test('the current and old email destinations preserve the recovery proof', () => {
+  const url = (path: string) => new URL(path, 'https://novigo.test');
+  for (const path of ['/reset-password', '/forgot-password', '/']) {
+    expect(readRecoveryLink(url(`${path}#type=recovery&access_token=test-access&refresh_token=test-refresh`), false))
+      .toEqual({ proof: { tokens: { access_token: 'test-access', refresh_token: 'test-refresh' } } });
+  }
+  expect(readRecoveryLink(url('/forgot-password?code=old-pkce-code'), true)).toEqual({ proof: { code: 'old-pkce-code' } });
+  expect(readRecoveryLink(url('/?code=old-pkce-code'), true)).toEqual({ proof: { code: 'old-pkce-code' } });
+  expect(readRecoveryLink(url('/?code=signup-code'), false)).toBeNull();
+  expect(readRecoveryLink(url('/#type=signup&access_token=test-access&refresh_token=test-refresh'), false)).toBeNull();
+  expect(readRecoveryLink(url('/forgot-password#error_code=otp_expired'), false)).toEqual({ expired: true });
+  expect(readRecoveryLink(url('/forgot-password'), false)).toBeNull();
 });
