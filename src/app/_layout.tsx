@@ -17,6 +17,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { isSupabaseConfigured } from '../core/data';
+import { initialRecoveryLink } from '../core/data/supabase';
 import { queryClient } from '../core/query';
 import { AuthProvider, useAuth } from '../features/auth/auth-provider';
 import { useProfile, useWorkspace } from '../features/queries';
@@ -30,19 +31,25 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootGate() {
   const { session, initializing } = useAuth();
-  const uid = session?.user?.id;
-  const { data: profile, isLoading: profileLoading, isError: profileError, refetch: refetchProfile } = useProfile(uid);
-  const { isLoading: workspaceLoading } = useWorkspace(profile ? uid : undefined);
   const { ready: themeReady } = useTheme();
   const segments = useSegments();
   const router = useRouter();
   const openedTasks = useRef(false);
   const c = useColors();
   const inAuthGroup = segments[0] === '(auth)';
-  const inRecovery = segments.includes('reset-password');
+  const onResetScreen = segments.includes('reset-password');
+  const waitingForReset = Boolean(initialRecoveryLink) && !onResetScreen;
+  const inRecovery = waitingForReset || onResetScreen || segments.includes('forgot-password');
+  const uid = inRecovery ? undefined : session?.user?.id;
+  const { data: profile, isLoading: profileLoading, isError: profileError, refetch: refetchProfile } = useProfile(uid);
+  const { isLoading: workspaceLoading } = useWorkspace(profile ? uid : undefined);
   const isNameStep = segments.includes('complete-profile') || segments.includes('register');
 
   useEffect(() => {
+    if (waitingForReset) {
+      if (segments.length > 0) router.replace('/(auth)/reset-password');
+      return;
+    }
     if (initializing || inRecovery) return;
     if (!session) {
       openedTasks.current = false;
@@ -64,7 +71,7 @@ function RootGate() {
       openedTasks.current = true;
       router.replace('/(app)/(tabs)/tasks');
     }
-  }, [session, initializing, profile, profileLoading, profileError, inAuthGroup, inRecovery, isNameStep, router]);
+  }, [session, initializing, profile, profileLoading, profileError, inAuthGroup, inRecovery, isNameStep, router, waitingForReset, segments.length]);
 
   // Signed in but the profile request failed (e.g. network) — offer a retry
   // instead of silently redirecting to complete-profile or hanging.
@@ -82,7 +89,7 @@ function RootGate() {
     );
   }
 
-  const loading = initializing || !themeReady || (!inRecovery && (session
+  const loading = waitingForReset || initializing || !themeReady || (!inRecovery && (session
     ? profileLoading || (profile ? workspaceLoading || inAuthGroup : !isNameStep)
     : !inAuthGroup));
 

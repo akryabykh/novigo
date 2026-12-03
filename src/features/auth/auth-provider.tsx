@@ -3,19 +3,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import { createProfile, getProfile, passwordRecoveryAuth, supabase } from '../../core/data';
+import { RESET_PASSWORD_PATH, type RecoveryProof } from '../../core/data/recovery-link';
+import { passwordCheckAuth } from '../../core/data/supabase';
 import type { Profile } from '../../core/domain';
 
 interface AuthContextValue {
   session: Session | null;
   user: User | null;
   initializing: boolean;
-  recoveryUserId: string | undefined;
   signInWithPassword: (email: string, password: string) => Promise<void>;
   signUpWithPassword: (email: string, password: string) => Promise<'confirmed' | 'pending'>;
   confirmSignup: (email: string, code: string) => Promise<void>;
   resendSignup: (email: string) => Promise<void>;
-  verifyRecovery: (tokenHash: string) => Promise<string>;
-  verifyRecoverySession: (tokens: { access_token: string; refresh_token: string }) => Promise<string>;
+  verifyRecovery: (proof: RecoveryProof) => Promise<string>;
   finishRecovery: (userId: string, password: string) => Promise<void>;
   /** create the profile row with the user's name (after sign up); returns it */
   completeProfile: (name: { firstName: string; lastName?: string; middleName?: string }) => Promise<Profile>;
@@ -34,7 +34,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
   ]);
 }
 const SLOW = 'Сервер долго не отвечает — попробуйте ещё раз.';
-const RECOVERY_URL = new URL('/reset-password',
+const RECOVERY_URL = new URL(RESET_PASSWORD_PATH,
   process.env.EXPO_PUBLIC_NOVIGO_URL || 'https://novigo-orpin.vercel.app').href;
 
 async function cachedOfflineSession(): Promise<Session | null> {
@@ -49,18 +49,13 @@ async function cachedOfflineSession(): Promise<Session | null> {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [initializing, setInitializing] = useState(true);
-  const [recoveryUserId, setRecoveryUserId] = useState<string>();
 
   useEffect(() => {
     withTimeout(supabase.auth.getSession(), 15000, SLOW)
       .then(async ({ data }) => setSession(data.session ?? await cachedOfflineSession()))
       .catch(async () => setSession(await cachedOfflineSession()))
       .finally(() => setInitializing(false));
-    const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
-      setSession(next);
-      const nextId = next?.user.id;
-      setRecoveryUserId((current) => event === 'PASSWORD_RECOVERY' ? nextId : current === nextId ? current : undefined);
-    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
     const onReconnect = () => { void supabase.auth.getSession().then(({ data }) => { if (data.session) setSession(data.session); }).catch(() => {}); };
     if (typeof window !== 'undefined') window.addEventListener('online', onReconnect);
     return () => {
@@ -120,32 +115,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const updatePassword = async (currentPassword: string, password: string) => {
+    const { data: active } = await supabase.auth.getSession();
+    const account = active.session?.user;
+    if (!account?.email) throw new Error('Войдите в аккаунт, чтобы изменить пароль.');
+    const { data: checked, error: checkError } = await passwordCheckAuth.signInWithPassword({
+      email: account.email,
+      password: currentPassword,
+    });
+    if (checkError?.code === 'invalid_credentials') throw new Error('Текущий пароль неверный.');
+    if (checkError) throw checkError;
+    void passwordCheckAuth.signOut({ scope: 'local' }).catch(() => {});
+    const { data: latest } = await supabase.auth.getSession();
+    if (checked.session?.user.id !== account.id || latest.session?.user.id !== account.id) {
+      throw new Error('Сессия изменилась. Войдите в аккаунт заново.');
+    }
     const { error } = await supabase.auth.updateUser({ current_password: currentPassword, password });
     if (error) {
-      if (error.code === 'invalid_credentials') throw new Error('Текущий пароль неверный.');
+      if (error.code === 'current_password_mismatch' || error.code === 'invalid_credentials') {
+        throw new Error('Текущий пароль неверный.');
+      }
       throw error;
     }
   };
 
-  const verifyRecovery = async (tokenHash: string) => {
-    const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
-    if (error || !data.session) throw new Error('Ссылка недействительна или истекла. Запросите новое письмо.');
-    return data.session.user.id;
-  };
-
-  const verifyRecoverySession: AuthContextValue['verifyRecoverySession'] = async (tokens) => {
-    const { data, error } = await supabase.auth.setSession(tokens);
+  const verifyRecovery: AuthContextValue['verifyRecovery'] = async (proof) => {
+    const { data, error } = 'tokenHash' in proof
+      ? await passwordRecoveryAuth.verifyOtp({ token_hash: proof.tokenHash, type: 'recovery' })
+      : 'code' in proof ? await passwordRecoveryAuth.exchangeCodeForSession(proof.code)
+        : await passwordRecoveryAuth.setSession(proof.tokens);
     if (error || !data.session) throw new Error('Ссылка недействительна или истекла. Запросите новое письмо.');
     return data.session.user.id;
   };
 
   const finishRecovery = async (userId: string, password: string) => {
-    const { data } = await supabase.auth.getSession();
+    const { data } = await passwordRecoveryAuth.getSession();
     if (data.session?.user.id !== userId) throw new Error('Откройте новую ссылку для восстановления.');
-    const { error } = await supabase.auth.updateUser({ password });
+    const { error } = await passwordRecoveryAuth.updateUser({ password });
     if (error) throw error;
-    const result = await supabase.auth.signOut({ scope: 'local' });
-    if (result.error) throw result.error;
+    // Signing out may fail after the server has already changed the password.
+    await Promise.allSettled([passwordRecoveryAuth.signOut({ scope: 'local' }), supabase.auth.signOut({ scope: 'local' })]);
   };
 
   const signOut = async () => {
@@ -158,13 +166,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         session,
         user: session?.user ?? null,
         initializing,
-        recoveryUserId,
         signInWithPassword,
         signUpWithPassword,
         confirmSignup,
         resendSignup,
         verifyRecovery,
-        verifyRecoverySession,
         finishRecovery,
         completeProfile,
         sendPasswordReset,
