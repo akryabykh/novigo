@@ -3,19 +3,23 @@
 // its own content (goal/task list or the editor) as children. This is a
 // composition wrapper, NOT a universal screen — each tab keeps its own logic.
 import { useMemo, useState } from 'react';
-import { PanResponder, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { PanResponder, Pressable, RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { Timeframe } from '../../core/domain';
 import { type Rings } from '../../core/logic';
 import { EmptyState, ProgressRing, Text } from '../../ui/components';
-import { radius, spacing, timeframeColor, timeframeLabel } from '../../ui/theme';
+import { radius, spacing, timeframeColor, timeframeLabel, typography } from '../../ui/theme';
 import { useColors } from '../../ui/theme-provider';
 import { periodTitle } from './format';
 import { DayWheel } from './DayWheel';
 import type { Calendar } from './useCalendar';
 
 const ORDER: Timeframe[] = ['day', 'week', 'month'];
+const CALENDAR_WIDTH = 560;
+const RING_SIZE = 84;
+const RING_BORDER = 1.5;
+const COUNT_SIZE = 24;
 
 export function CalendarScaffold({
   cal,
@@ -49,6 +53,19 @@ export function CalendarScaffold({
   children: React.ReactNode;
 }) {
   const c = useColors();
+  const { width } = useWindowDimensions();
+  const ringsWidth = Math.min(width, CALENDAR_WIDTH) - 2 * spacing.xl - (ORDER.length - 1) * spacing.sm;
+  const cardWidth = ringsWidth / ORDER.length - 2 * RING_BORDER;
+  const ringSize = Math.max(1, Math.min(RING_SIZE, Math.floor(cardWidth - 2 * spacing.xs)));
+  const ringRadius = ringSize / 2;
+  // Leave a gap between the two circles while keeping the badge in the corner.
+  const countCenter = spacing.sm + COUNT_SIZE / 2;
+  const horizontalGap = cardWidth / 2 - countCenter;
+  const centerDistance = ringRadius + COUNT_SIZE / 2 + spacing.xs;
+  const verticalGap = Math.sqrt(Math.max(0, centerDistance ** 2 - horizontalGap ** 2));
+  const ringTop = pendingTaskCounts
+    ? Math.max(spacing.md, Math.ceil(countCenter + verticalGap - ringRadius))
+    : spacing.md;
   const { today, scope, refDate, setRefDate, stepPeriod } = cal;
   const [wheelReset, setWheelReset] = useState(0);
   const showToday = scope !== 'day' || refDate !== today;
@@ -72,7 +89,7 @@ export function CalendarScaffold({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={c.accent} />}>
-        <View style={{ width: '100%', maxWidth: 560, flexGrow: 1, paddingHorizontal: spacing.xl, gap: spacing.lg }}>
+        <View style={{ width: '100%', maxWidth: CALENDAR_WIDTH, flexGrow: 1, paddingHorizontal: spacing.xl, gap: spacing.lg }}>
           {isError ? (
             <EmptyState
               emoji="⚠️"
@@ -98,6 +115,7 @@ export function CalendarScaffold({
               <View style={{ flexDirection: 'row', gap: spacing.sm }}>
                 {ORDER.map((tf) => {
                   const active = tf === scope;
+                  const count = pendingTaskCounts?.[tf];
                   return (
                     <Pressable
                       disabled={navigationDisabled}
@@ -108,34 +126,37 @@ export function CalendarScaffold({
                       accessibilityState={{ selected: active, disabled: navigationDisabled }}
                       style={{
                         flex: 1,
+                        minWidth: 0,
                         position: 'relative',
                         alignItems: 'center',
                         gap: spacing.sm,
-                        paddingVertical: spacing.md,
+                        paddingTop: ringTop,
+                        paddingBottom: spacing.md,
                         borderRadius: radius.lg,
-                        borderWidth: 1.5,
+                        borderWidth: RING_BORDER,
                         borderColor: active ? timeframeColor[tf] : c.border,
                         backgroundColor: active ? c.surface : 'transparent',
                       }}>
-                      <ProgressRing progress={rings[tf]} size={84} stroke={8}
+                      <ProgressRing progress={rings[tf]} size={ringSize} stroke={8 * ringSize / RING_SIZE}
                         color={emptyRings?.[tf] ? c.textMuted : timeframeColor[tf]}
                         label={emptyRings?.[tf] ? '—' : undefined} />
-                      {pendingTaskCounts ? (
+                      {count !== undefined ? (
                         <View
                           style={{
                             position: 'absolute',
                             top: spacing.sm,
                             right: spacing.sm,
-                            minWidth: 24,
-                            height: 24,
-                            paddingHorizontal: spacing.xs,
+                            width: COUNT_SIZE,
+                            height: COUNT_SIZE,
                             borderRadius: radius.full,
                             alignItems: 'center',
                             justifyContent: 'center',
                             backgroundColor: timeframeColor[tf],
                           }}>
-                          <Text variant="caption" style={{ color: c.onAccent }}>
-                            {pendingTaskCounts[tf]}
+                          <Text variant="caption" tone="onAccent" maxFontSizeMultiplier={1}
+                            style={{ fontSize: Math.min(typography.size.xs, 30 / String(count).length),
+                              fontVariant: ['tabular-nums'], includeFontPadding: false, textAlign: 'center' }}>
+                            {count}
                           </Text>
                         </View>
                       ) : null}

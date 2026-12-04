@@ -9,7 +9,9 @@ import { isRealDate, parseWeight } from '../features/goals/editor-validation';
 import type { Goal, Timeframe } from '../core/domain';
 import { Text } from '../ui/components';
 
+const mockDimensions = jest.fn(() => ({ width: 390, height: 844 }));
 jest.mock('react-native', () => ({ View: 'View', Pressable: 'Pressable', ScrollView: 'ScrollView', RefreshControl: 'RefreshControl',
+  useWindowDimensions: () => mockDimensions(),
   PanResponder: { create: (handlers: object) => ({ panHandlers: handlers }) } }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
 jest.mock('../ui/theme-provider', () => ({ useColors: () => ({}) }));
@@ -25,6 +27,34 @@ const singlePeriodTaskCases: [Timeframe, string, string, string][] = [
 ];
 
 describe('editor safety', () => {
+  test.each([320, 390])('progress rings leave room for the task counters at width %i', async (width) => {
+    mockDimensions.mockReturnValueOnce({ width, height: 844 });
+    const noop = jest.fn();
+    const cal = { today: '2026-12-04', refDate: '2026-12-04', scope: 'day' as const,
+      setScope: noop, setRefDate: noop, weekDays: [], stepPeriod: noop, goToday: noop };
+    let tree: any;
+    await act(async () => { tree = create(<CalendarScaffold cal={cal} rings={{ day: .8, week: .6, month: .2 }}
+      pendingTaskCounts={{ day: 1, week: 12, month: 105 }} daysWithProgress={new Set()}
+      onSelectScope={noop} isError={false} refetch={noop} isRefetching={false}><></></CalendarScaffold>); });
+    const cards = tree.root.findAllByType('Pressable').filter((node: any) => node.props.accessibilityHint?.startsWith('Выполнено'));
+    expect(cards).toHaveLength(3);
+    for (const [index, card] of cards.entries()) {
+      const ring = card.findByType('ProgressRing');
+      const badge = card.findByType('View');
+      const r = ring.props.size / 2;
+      const badgeRadius = badge.props.style.width / 2;
+      const cardInnerWidth = (width - 48 - 16) / 3 - 2 * card.props.style.borderWidth;
+      const dx = cardInnerWidth / 2 - badge.props.style.right - badgeRadius;
+      const dy = card.props.style.paddingTop + r - badge.props.style.top - badgeRadius;
+      expect(Math.hypot(dx, dy) - r - badgeRadius).toBeGreaterThanOrEqual(4);
+      expect(ring.props.size).toBeLessThan(cardInnerWidth);
+      expect(badge.props.style.height).toBe(badge.props.style.width);
+      expect(badge.findByType('Text').props.children).toBe([1, 12, 105][index]);
+    }
+    expect(new Set(cards.map((card: any) => card.props.style.paddingTop)).size).toBe(1);
+    await act(async () => { tree.unmount(); });
+  });
+
   test('tapping a visible day changes the selection without shifting the date strip', async () => {
     const onSelect = jest.fn();
     const props = { today: '2026-10-17', daysWithProgress: new Set<string>(), disabled: false, onSelect };
