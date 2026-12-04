@@ -56,10 +56,12 @@ export function ProgressRing({
   }));
 
   const pct = Math.round(target * 100);
+  const fontSize = size * 0.26;
+  const lineHeight = Math.ceil(fontSize * 1.15);
 
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg width={size} height={size} style={{ position: 'absolute' }}>
+      <Svg width={size} height={size} style={{ position: 'absolute', top: 0, left: 0 }}>
         <Circle cx={size / 2} cy={size / 2} r={r} stroke={track} strokeWidth={stroke} fill="none" />
         <AnimatedCircle
           cx={size / 2}
@@ -76,10 +78,11 @@ export function ProgressRing({
         />
       </Svg>
       <View style={{ alignItems: 'center' }}>
-        <Text style={{ fontFamily: typography.bold, fontSize: size * 0.26, color: c.text }}>
+        <Text maxFontSizeMultiplier={1.25} style={{ fontFamily: typography.bold, fontSize, lineHeight,
+          includeFontPadding: false, fontVariant: ['tabular-nums'], textAlign: 'center' }}>
           {label ?? (showPercent ? `${pct}` : '')}
           {label == null && showPercent ? (
-            <Text style={{ fontFamily: typography.semibold, fontSize: size * 0.12, color: c.textMuted }}>
+            <Text tone="muted" style={{ fontFamily: typography.semibold, fontSize: size * 0.12, lineHeight }}>
               %
             </Text>
           ) : null}
