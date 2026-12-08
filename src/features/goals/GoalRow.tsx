@@ -12,6 +12,7 @@ import { WEEKDAYS_SHORT } from '../calendar/format';
 import { parseDecimal } from './editor-validation';
 
 function scheduleLabel(goal: Goal): string {
+  if (goal.mode === 'cumulative') return 'До результата';
   if (goal.timeframe === 'week') return 'Каждую неделю';
   if (goal.timeframe === 'month') return 'Каждый месяц';
   if (goal.weekdayMask == null || goal.weekdayMask === 127) return 'Каждый день';
@@ -21,13 +22,16 @@ function scheduleLabel(goal: Goal): string {
 const formatProgress = (value: number) => value.toLocaleString('ru-RU', { maximumFractionDigits: 6 });
 const round = (value: number) => Number(value.toPrecision(15));
 
-export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, readOnly }: {
+export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, onStop, busy, readOnly }: {
   goal: Goal;
   logs: DailyLog[];
   date: string;
   onSave?: (goalId: string, dateValue: number) => void;
   onDelete?: () => void;
   onEdit?: () => void;
+  onFinish?: () => void;
+  onStop?: () => void;
+  busy?: boolean;
   readOnly?: boolean;
 }) {
   const c = useColors();
@@ -77,7 +81,15 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, readOnly }
               <Text variant="caption" tone="muted">{scheduleLabel(goal)} · {amount}</Text>
             </View>
           </Pressable>
-          {done ? (
+          {done && onFinish ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Завершить цель: ${goal.title}`}
+              onPress={onFinish} disabled={busy} style={({ pressed }) => ({
+                minHeight: 44, paddingHorizontal: spacing.sm, borderRadius: radius.md, justifyContent: 'center',
+                backgroundColor: c.accentSoft, opacity: pressed || busy ? 0.65 : 1,
+              })}>
+              <Text variant="caption" tone="accent">Завершить</Text>
+            </Pressable>
+          ) : done ? (
             <View accessibilityLabel="Цель выполнена" style={{ width: 44, alignItems: 'center' }}>
               <CheckIcon color={color} size={23} />
             </View>
@@ -107,8 +119,12 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, readOnly }
             <Button title="Сохранить отметку" disabled={!Number.isFinite(parsedDraft)}
               onPress={() => { setValue(draftValue); close(); }} />
           </> : null}
+          {onFinish && done ? <Button title="Завершить цель" disabled={busy || draftValue !== logged}
+            onPress={() => { close(); onFinish(); }} /> : null}
           {onEdit ? <Button title="Редактировать цель" variant="secondary"
             onPress={() => { close(); onEdit(); }} /> : null}
+          {onStop ? <Button title="Прекратить отслеживание" variant="ghost" disabled={busy}
+            onPress={() => { close(); onStop(); }} /> : null}
           {onDelete ? <Button title="Удалить цель" variant="ghost"
             onPress={() => { close(); onDelete(); }} /> : null}
         </BottomSheet>

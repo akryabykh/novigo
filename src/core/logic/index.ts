@@ -18,6 +18,8 @@ export const TIMEFRAMES: Timeframe[] = ['day', 'week', 'month'];
 
 /** 'goal' — полноценная цель (кол-во, веса); 'task' — задача-галочка. */
 export type GoalKind = 'goal' | 'task';
+export type GoalMode = 'repeat' | 'cumulative';
+export type GoalCloseReason = 'completed' | 'stopped';
 export type TaskTag = 'work' | 'rest' | 'home';
 
 export const WEEK_DAYS = 7;
@@ -45,6 +47,9 @@ export interface Goal {
   unit?: string | null;
   emoji?: string | null;
   step?: number;
+  mode?: GoalMode;
+  closedOn?: string | null;
+  closeReason?: GoalCloseReason | null;
 }
 
 export interface DailyLog {
@@ -119,9 +124,14 @@ export function periodRange(tf: Timeframe, refDate: string): { start: string; en
 }
 
 // ---------- ПЕРИОД ДЕЙСТВИЯ ЦЕЛИ ----------
-/** Действует ли цель в конкретный день. */
+export function goalLastDate(goal: Goal): string | null {
+  return goal.closedOn && (!goal.endDate || goal.closedOn < goal.endDate) ? goal.closedOn : goal.endDate;
+}
+
+/** Действовала ли цель в конкретный день, включая день завершения. */
 export function isActiveOn(goal: Goal, date: string): boolean {
-  return date >= goal.startDate && (goal.endDate == null || date <= goal.endDate);
+  const last = goalLastDate(goal);
+  return date >= goal.startDate && (last == null || date <= last);
 }
 
 export function isHabitScheduledOn(goal: Goal, date: string): boolean {
@@ -130,7 +140,8 @@ export function isHabitScheduledOn(goal: Goal, date: string): boolean {
 }
 /** Пересекается ли период действия цели с окном [start..end]. */
 export function overlaps(goal: Goal, start: string, end: string): boolean {
-  return goal.startDate <= end && (goal.endDate == null || goal.endDate >= start);
+  const last = goalLastDate(goal);
+  return goal.startDate <= end && (last == null || last >= start);
 }
 // ---------- ЗАКРЫТИЕ ПЕРИОДА В ЛОКАЛЬНУЮ ПОЛНОЧЬ ----------
 
@@ -168,7 +179,7 @@ export function canLogOn(
   today: string = todayISO(),
   now: number = Date.now(),
 ): boolean {
-  return date <= today && isActiveOn(goal, date) && isHabitScheduledOn(goal, date) &&
+  return !goal.closedOn && date <= today && isActiveOn(goal, date) && isHabitScheduledOn(goal, date) &&
     isPeriodEditable(goal.timeframe, date, now);
 }
 /** Цели горизонта tf, чей период действия пересекает период даты refDate. */
@@ -178,9 +189,9 @@ export function goalsForScope(goals: Goal[], tf: Timeframe, refDate: string): Go
 }
 
 // ---------- СУММЫ ----------
-function sumInRange(goalId: string, logs: DailyLog[], start: string, end: string): number {
+function sumInRange(goalId: string, logs: DailyLog[], start: string, end: string | null): number {
   let s = 0;
-  for (const l of logs) if (l.goalId === goalId && l.date >= start && l.date <= end) s += l.value;
+  for (const l of logs) if (l.goalId === goalId && l.date >= start && (end == null || l.date <= end)) s += l.value;
   return s;
 }
 
@@ -210,19 +221,19 @@ const avg = (xs: number[]): number => xs.reduce((s, x) => s + x, 0) / xs.length;
 export function dayGoalsOn(goals: Goal[], logs: DailyLog[], date: string): number | null {
   const active = goals.filter((g) => g.timeframe === 'day' && isActiveOn(g, date) &&
     (isHabitScheduledOn(g, date) || goalOnDate(g, logs, date) > 0));
-  return weighted(active, (g) => clamp01(sumInRange(g.id, logs, date, date) / g.target));
+  return weighted(active, (g) => goalCardProgress(g, logs, date));
 }
 
 /** Недельные цели, действующие в неделе [wStart..wEnd], 0..1; null если их нет. */
 function weekGoalsProgress(goals: Goal[], logs: DailyLog[], wStart: string, wEnd: string): number | null {
   const active = goals.filter((g) => g.timeframe === 'week' && overlaps(g, wStart, wEnd));
-  return weighted(active, (g) => clamp01(sumInRange(g.id, logs, wStart, wEnd) / g.target));
+  return weighted(active, (g) => goalCardProgress(g, logs, wEnd));
 }
 
 /** Месячные цели, действующие в месяце [mStart..mEnd], 0..1; null если их нет. */
 function monthGoalsProgress(goals: Goal[], logs: DailyLog[], mStart: string, mEnd: string): number | null {
   const active = goals.filter((g) => g.timeframe === 'month' && overlaps(g, mStart, mEnd));
-  return weighted(active, (g) => clamp01(sumInRange(g.id, logs, mStart, mEnd) / g.target));
+  return weighted(active, (g) => goalCardProgress(g, logs, mEnd));
 }
 
 /**
@@ -279,6 +290,11 @@ export function computeTaskRings(tasks: Goal[], logs: DailyLog[], refDate: strin
 // ---------- ПРОГРЕСС ОТДЕЛЬНОЙ ЦЕЛИ (для плашки + / −) ----------
 /** Накоплено по цели за её период относительно опорной даты. */
 export function goalCurrent(goal: Goal, logs: DailyLog[], refDate: string): number {
+  if (goal.mode === 'cumulative') {
+    const last = goalLastDate(goal);
+    const through = last && last < refDate ? last : refDate;
+    return sumInRange(goal.id, logs, goal.startDate, through);
+  }
   const { start, end } = periodRange(goal.timeframe, refDate);
   return sumInRange(goal.id, logs, start, end);
 }
@@ -294,7 +310,11 @@ export function goalCardProgress(goal: Goal, logs: DailyLog[], refDate: string):
 
 /** Максимум на выбранную дату без перевыполнения периода. */
 export function goalMaxOnDate(goal: Goal, logs: DailyLog[], refDate: string): number {
-  const others = goalCurrent(goal, logs, refDate) - goalOnDate(goal, logs, refDate);
+  // A backdated contribution must leave room for progress already recorded later.
+  const total = goal.mode === 'cumulative'
+    ? sumInRange(goal.id, logs, goal.startDate, goalLastDate(goal))
+    : goalCurrent(goal, logs, refDate);
+  const others = total - goalOnDate(goal, logs, refDate);
   return Math.max(0, goal.target - others);
 }
 

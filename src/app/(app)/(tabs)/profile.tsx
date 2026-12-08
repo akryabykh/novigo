@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, Platform, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 
@@ -7,7 +7,6 @@ import { deleteAvatar, getAvatarUrl, uploadAvatar } from '../../../core/data/ava
 import { nameSchema, passwordSchema } from '../../../core/validation';
 import { useAuth } from '../../../features/auth/auth-provider';
 import { useProfile, useUpdateNames } from '../../../features/queries';
-import { FEATURE_TAB_LABELS, UPCOMING_TABS } from '../../../features/preferences/FeaturePreferences';
 import { prepareAvatar } from '../../../features/profile/avatar-image';
 import {
   Button,
@@ -17,6 +16,7 @@ import {
   Screen,
   Text,
 } from '../../../ui/components';
+import { BottomSheet } from '../../../ui/components/BottomSheet';
 import { radius, spacing } from '../../../ui/theme';
 import { useColors, useTheme, type ThemePreference } from '../../../ui/theme-provider';
 import { confirmAction } from '../../../ui/confirm';
@@ -39,6 +39,7 @@ export default function ProfileScreen() {
   const { data: avatarUrl } = useQuery({ queryKey: avatarKey, enabled: !!uid,
     queryFn: () => getAvatarUrl(uid!), staleTime: 30 * 60 * 1000,
     refetchInterval: 45 * 60 * 1000, retry: 1 });
+  const [panel, setPanel] = useState<'identity' | 'password' | 'theme' | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
 
@@ -134,117 +135,115 @@ export default function ProfileScreen() {
     }
   };
 
-  const initials =
-    (profile?.firstName?.[0] ?? '') + (profile?.lastName?.[0] ?? '');
+  const closePanel = () => {
+    if (avatarBusy || updateNames.isPending || pwdLoading) return;
+    setPanel(null);
+    setDraft({});
+    setNameMsg(null);
+    setNameErr(null);
+    setAvatarError(null);
+    setCurrentPwd('');
+    setPwd('');
+    setPwd2('');
+    setPwdMsg(null);
+    setPwdErr(null);
+  };
+  const displayName = [profile?.firstName, profile?.lastName, profile?.middleName].filter(Boolean).join(' ');
+  const initials = (profile?.firstName?.[0] ?? '') + (profile?.lastName?.[0] ?? '');
 
   return (
-    <Screen>
+    <Screen edges={['top']}>
       <View style={{ paddingTop: spacing.md }}>
         <Text variant="title">Профиль</Text>
       </View>
 
-      {/* identity */}
-      <Card>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.lg }}>
-          <View
-            style={{
-              width: 60,
-              height: 60,
-              borderRadius: radius.full,
-              overflow: 'hidden',
-              backgroundColor: c.accentSoft,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}>
-            {avatarUrl ? <Image source={{ uri: avatarUrl }} style={{ width: 60, height: 60 }} />
-              : <Text variant="heading" tone="accent">{initials.toUpperCase() || '🙂'}</Text>}
+      <Card padded={false}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Редактировать профиль"
+          onPress={() => setPanel('identity')}
+          style={({ pressed }) => ({
+            flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md,
+            opacity: pressed ? 0.7 : 1,
+          })}>
+          <View style={{ width: 44, height: 44, borderRadius: radius.full, overflow: 'hidden',
+            backgroundColor: c.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+            {avatarUrl ? <Image source={{ uri: avatarUrl }} style={{ width: 44, height: 44 }} />
+              : <Text variant="label" tone="accent">{initials.toUpperCase() || '🙂'}</Text>}
           </View>
-          <View style={{ flex: 1 }}>
-            <Text variant="heading" numberOfLines={1}>
-              {[profile?.lastName, profile?.firstName, profile?.middleName]
-                .filter(Boolean)
-                .join(' ') || profile?.firstName}
-            </Text>
-            <Text variant="caption" tone="faint" numberOfLines={1}>
-              {user?.email}
-            </Text>
+          <View style={{ flex: 1, gap: spacing.xs }}>
+            <Text variant="label" numberOfLines={1}>{displayName || 'Аккаунт'}</Text>
+            <Text variant="caption" tone="muted" numberOfLines={1}>{user?.email}</Text>
           </View>
-        </View>
-        <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
-          <View style={{ flex: 1 }}><Button title={avatarUrl ? 'Изменить фото' : 'Поставить фото'} size="md"
-            variant="secondary" onPress={chooseAvatar} loading={avatarBusy} /></View>
-          {avatarUrl ? <Button title="Убрать" size="md" variant="ghost" fullWidth={false}
-            onPress={() => { void removeAvatar(); }} disabled={avatarBusy} /> : null}
-        </View>
-        {avatarError ? <Text variant="caption" tone="danger" style={{ marginTop: spacing.sm }}>{avatarError}</Text> : null}
+          <Text variant="heading" tone="faint">›</Text>
+        </Pressable>
       </Card>
 
+      <Card padded={false} style={{ overflow: 'hidden' }}>
+        <ProfileAction label="Тема" detail={THEME_SEGMENTS.find((item) => item.value === preference)?.label}
+          onPress={() => setPanel('theme')} />
+        <ProfileAction label="Сменить пароль" separated onPress={() => setPanel('password')} />
+        <ProfileAction label="Счётчик" separated onPress={() => router.push('/(app)/(tabs)/counter')} />
+        <ProfileAction label="Выйти" separated onPress={() => void signOut()} />
+      </Card>
 
-      {/* names */}
-      <Text variant="heading">Имя</Text>
-      <Card>
-        <View style={{ gap: spacing.md }}>
+      {panel === 'identity' ? (
+        <BottomSheet title="Редактировать профиль" onClose={closePanel}>
+          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+            <View style={{ flex: 1 }}>
+              <Button title={avatarUrl ? 'Изменить фото' : 'Поставить фото'} size="md"
+                variant="secondary" onPress={chooseAvatar} loading={avatarBusy} />
+            </View>
+            {avatarUrl ? <Button title="Убрать" size="md" variant="ghost" fullWidth={false}
+              onPress={() => void removeAvatar()} disabled={avatarBusy} /> : null}
+          </View>
+          {avatarError ? <Text variant="caption" tone="danger">{avatarError}</Text> : null}
           <Input editable={!updateNames.isPending} label="Имя" value={firstName} onChangeText={setFirstName} />
           <Input editable={!updateNames.isPending} label="Фамилия" value={lastName} onChangeText={setLastName} />
           <Input editable={!updateNames.isPending} label="Отчество" value={middleName} onChangeText={setMiddleName} />
-          {nameErr ? (
-            <Text variant="caption" tone="danger">
-              {nameErr}
-            </Text>
-          ) : nameMsg ? (
-            <Text variant="caption" tone="success">
-              {nameMsg}
-            </Text>
-          ) : null}
+          {nameErr || nameMsg ? <Text variant="caption" tone={nameErr ? 'danger' : 'success'}>{nameErr ?? nameMsg}</Text> : null}
           <Button title="Сохранить" onPress={saveNames} loading={updateNames.isPending} size="md" />
-        </View>
-      </Card>
+        </BottomSheet>
+      ) : null}
 
-      {/* password */}
-      <Text variant="heading">Смена пароля</Text>
-      <Card>
-        <View style={{ gap: spacing.md }}>
-          <Input label="Текущий пароль" value={currentPwd} onChangeText={setCurrentPwd}
-            secureTextEntry autoComplete="current-password" placeholder="••••••••" />
-          <Input label="Новый пароль" value={pwd} onChangeText={setPwd} secureTextEntry placeholder="••••••••" />
-          <Input
-            label="Повторите пароль"
-            value={pwd2}
-            onChangeText={setPwd2}
-            secureTextEntry
-            placeholder="••••••••"
-          />
-          {pwdErr ? (
-            <Text variant="caption" tone="danger">
-              {pwdErr}
-            </Text>
-          ) : pwdMsg ? (
-            <Text variant="caption" tone="success">
-              {pwdMsg}
-            </Text>
-          ) : null}
+      {panel === 'password' ? (
+        <BottomSheet title="Сменить пароль" onClose={closePanel}>
+          <Input label="Текущий пароль" value={currentPwd} onChangeText={setCurrentPwd} editable={!pwdLoading}
+            secureTextEntry autoComplete="current-password" />
+          <Input label="Новый пароль" value={pwd} onChangeText={setPwd} editable={!pwdLoading}
+            secureTextEntry autoComplete="new-password" />
+          <Input label="Повторите пароль" value={pwd2} onChangeText={setPwd2} editable={!pwdLoading}
+            secureTextEntry autoComplete="new-password" />
+          {pwdErr || pwdMsg ? <Text variant="caption" tone={pwdErr ? 'danger' : 'success'}>{pwdErr ?? pwdMsg}</Text> : null}
           <Button title="Обновить пароль" onPress={changePassword} loading={pwdLoading} size="md" />
-        </View>
-      </Card>
+        </BottomSheet>
+      ) : null}
 
-      <Text variant="heading">Инструменты</Text>
-      <Card style={{ gap: spacing.sm }}>
-        <Button title="Открыть счётчик" variant="secondary" size="md"
-          onPress={() => router.push('/(app)/(tabs)/counter')} />
-        {UPCOMING_TABS.map((tab) => (
-          <View key={tab} style={{ minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text variant="label">{FEATURE_TAB_LABELS[tab]}</Text>
-            <Text variant="caption" tone="muted">Скоро</Text>
-          </View>
-        ))}
-      </Card>
-
-      <Text variant="heading">Тема</Text>
-      <SegmentedControl segments={THEME_SEGMENTS} value={preference} onChange={setPreference} />
-
-      <View style={{ marginTop: spacing.lg }}>
-        <Button title="Выйти" variant="secondary" onPress={() => signOut()} />
-      </View>
+      {panel === 'theme' ? (
+        <BottomSheet title="Тема" onClose={closePanel}>
+          <SegmentedControl segments={THEME_SEGMENTS} value={preference} onChange={setPreference} />
+        </BottomSheet>
+      ) : null}
     </Screen>
+  );
+}
+
+function ProfileAction({ label, detail, separated, onPress }: {
+  label: string;
+  detail?: string;
+  separated?: boolean;
+  onPress: () => void;
+}) {
+  const c = useColors();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={detail ? `${label}, ${detail}` : label}
+      onPress={onPress} style={({ pressed }) => ({
+        flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48,
+        paddingHorizontal: spacing.md, borderColor: c.border,
+        borderTopWidth: separated ? StyleSheet.hairlineWidth : 0,
+        backgroundColor: pressed ? c.surfaceAlt : c.surface,
+      })}>
+      <Text variant="label" style={{ flex: 1 }}>{label}</Text>
+      {detail ? <Text variant="caption" tone="muted">{detail}</Text> : null}
+      {label !== 'Выйти' ? <Text variant="heading" tone="faint">›</Text> : null}
+    </Pressable>
   );
 }

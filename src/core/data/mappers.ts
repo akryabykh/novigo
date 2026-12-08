@@ -26,6 +26,9 @@ export interface GoalRow {
   unit?: Goal['unit'];
   habit_emoji?: string | null;
   habit_step?: number | string | null;
+  goal_mode?: Goal['mode'];
+  closed_on?: Goal['closedOn'];
+  close_reason?: Goal['closeReason'];
 }
 export interface DailyLogRow {
   id: string;
@@ -68,6 +71,8 @@ export const toGoal = (r: GoalRow): Goal => ({
   unit: r.unit ?? null,
   ...(r.habit_emoji == null ? {} : { emoji: r.habit_emoji }),
   ...(r.habit_step == null ? {} : { step: num(r.habit_step) }),
+  ...(r.goal_mode === 'cumulative' ? { mode: r.goal_mode } : {}),
+  ...(r.closed_on ? { closedOn: r.closed_on, closeReason: r.close_reason } : {}),
 });
 
 export const toDailyLog = (r: DailyLogRow): DailyLog => ({

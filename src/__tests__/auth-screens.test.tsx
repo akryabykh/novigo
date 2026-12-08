@@ -33,11 +33,6 @@ jest.mock('../features/queries', () => ({
   useProfile: () => ({ data: { firstName:'QA', lastName:'Local' } }),
   useUpdateNames: () => ({ mutate:mockMutate, isPending:false }),
 }));
-jest.mock('../features/preferences/FeaturePreferences', () => ({
-  FEATURE_TABS: ['goals', 'tasks', 'counter'],
-  UPCOMING_TABS: ['family', 'stopwatch'],
-  FEATURE_TAB_LABELS: { tasks: 'Задачи', family: 'Семья', goals: 'Привычки', counter: 'Счётчик', stopwatch: 'Секундомер' },
-}));
 jest.mock('../features/statistics/StatisticsContent', () => ({ StatisticsContent: () => null }));
 jest.mock('../core/data/avatar-repo', () => ({ getAvatarUrl: jest.fn(async () => null),
   uploadAvatar: jest.fn(), deleteAvatar: jest.fn() }));
@@ -52,6 +47,10 @@ async function input(label: string, value: string) {
 }
 async function press(title: string) {
   await act(async () => { await tree.root.findAllByType(Button).find(n=>n.props.title===title)!.props.onPress(); });
+}
+async function pressAction(accessibilityLabel: string) {
+  await act(async () => tree.root.findAll(n => String(n.type) === 'Pressable')
+    .find(n => n.props.accessibilityLabel === accessibilityLabel)!.props.onPress());
 }
 const text = () => tree.root.findAll(n=>String(n.type)==='Text').map(n=>n.props.children).flat().filter(v=>typeof v==='string').join(' ');
 afterEach(async () => { if(tree)await act(async()=>tree.unmount()); qc?.clear(); jest.clearAllMocks(); });
@@ -79,8 +78,14 @@ test('incomplete profile rejects blank name; recovery displays send error', asyn
   await press('Отправить ссылку'); expect(text()).toContain('offline');
 });
 test('profile validates name and passwords without making invalid writes',async()=>{
-  await render(<ProfileScreen />); await input('Имя','   '); await press('Сохранить');
+  await render(<ProfileScreen />);
+  expect(tree.root.findAllByType(Input)).toHaveLength(0);
+  expect(text()).not.toContain('Скоро');
+  await pressAction('Редактировать профиль');
+  await input('Имя','   '); await press('Сохранить');
   expect(text()).toContain('Имя обязательно'); expect(mockMutate).not.toHaveBeenCalled();
+  await pressAction('Закрыть');
+  await pressAction('Сменить пароль');
   await input('Текущий пароль','previous-password');
   await input('Новый пароль','short'); await press('Обновить пароль');
   expect(text()).toContain('Минимум 8 символов');
@@ -90,7 +95,7 @@ test('profile validates name and passwords without making invalid writes',async(
 
 
 test('profile saves trimmed names and clears success when the draft changes', async()=>{
-  await render(<ProfileScreen />); await input('Имя','  QA  '); await press('Сохранить');
+  await render(<ProfileScreen />); await pressAction('Редактировать профиль'); await input('Имя','  QA  '); await press('Сохранить');
   expect(mockMutate).toHaveBeenCalledWith(expect.objectContaining({firstName:'QA'}),expect.any(Object));
   const callbacks = mockMutate.mock.calls[0][1] as {onSuccess:()=>void};
   await act(async()=>callbacks.onSuccess()); expect(text()).toContain('Сохранено');
@@ -128,6 +133,7 @@ test('recovery checks the token before changing the password for its account', a
 
 test('profile forwards the existing and new passwords together', async () => {
   await render(<ProfileScreen />);
+  await pressAction('Сменить пароль');
   await input('Текущий пароль', 'previous-password');
   await input('Новый пароль', 'second-password');
   await input('Повторите пароль', 'second-password');
@@ -138,12 +144,23 @@ test('profile forwards the existing and new passwords together', async () => {
 test('the profile shows a wrong current password without reporting a successful change', async () => {
   mockUpdatePassword.mockRejectedValueOnce(new Error('Текущий пароль неверный.'));
   await render(<ProfileScreen />);
+  await pressAction('Сменить пароль');
   await input('Текущий пароль', 'wrong-password');
   await input('Новый пароль', 'second-password');
   await input('Повторите пароль', 'second-password');
   await press('Обновить пароль');
   expect(text()).toContain('Текущий пароль неверный.');
   expect(text()).not.toContain('Пароль обновлён');
+});
+
+test('closing the password sheet clears the draft before it is reopened', async () => {
+  await render(<ProfileScreen />);
+  await pressAction('Сменить пароль');
+  await input('Текущий пароль', 'previous-password');
+  await pressAction('Закрыть');
+  expect(tree.root.findAllByType(Input)).toHaveLength(0);
+  await pressAction('Сменить пароль');
+  expect(tree.root.findAllByType(Input).map((field) => field.props.value)).toEqual(['', '', '']);
 });
 
 test('the current and old email destinations preserve the recovery proof', () => {

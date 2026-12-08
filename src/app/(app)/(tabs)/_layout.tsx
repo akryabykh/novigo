@@ -1,11 +1,18 @@
-import { Tabs, usePathname, useRouter } from 'expo-router';
+import { Tabs, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ChartIcon, CheckIcon, ListIcon, TargetIcon, Text, UserIcon } from '../../../ui/components';
+import { ChartIcon, ListIcon, TargetIcon, UserIcon } from '../../../ui/components';
 import { radius, shadow, spacing, typography } from '../../../ui/theme';
 import { useColors } from '../../../ui/theme-provider';
+
+const tabBarItemStyle = { borderRadius: radius.md, marginHorizontal: 3, overflow: 'hidden' as const };
+
+const PLANNER_TABS = {
+  tasks: { title: 'Задачи', path: '/(app)/(tabs)/tasks', Icon: ListIcon },
+  goals: { title: 'Цели', path: '/(app)/(tabs)', Icon: TargetIcon },
+} as const;
 
 export default function TabsLayout() {
   const c = useColors();
@@ -15,7 +22,11 @@ export default function TabsLayout() {
   const safeBottom = Platform.OS === 'web' ? 0 : bottom;
   const tabBarHeight = 70 + safeBottom;
   const [choosing, setChoosing] = useState(false);
-  const viewingGoals = pathname === '/';
+  const { section } = useGlobalSearchParams<{ section?: string }>();
+  const listSection = pathname === '/' ? 'goals' : pathname === '/tasks' ? 'tasks' : undefined;
+  const viewingStats = pathname === '/statistics';
+  const activeSection = viewingStats ? (section === 'tasks' ? 'tasks' : 'goals') : listSection ?? 'tasks';
+  const { title, Icon: PlannerIcon } = PLANNER_TABS[activeSection];
 
   return (
     <>
@@ -29,18 +40,29 @@ export default function TabsLayout() {
           height: tabBarHeight, paddingTop: spacing.xs, paddingBottom: spacing.xs + safeBottom,
         },
         tabBarActiveBackgroundColor: c.accentSoft,
-        tabBarItemStyle: { borderRadius: radius.md, marginHorizontal: 3, overflow: 'hidden' },
+        tabBarItemStyle,
         tabBarLabelStyle: { fontFamily: typography.medium, fontSize: 11, lineHeight: 16 },
       }}>
         <Tabs.Screen name="tasks" listeners={{
-          tabPress: (event) => { event.preventDefault(); setChoosing(true); },
+          tabPress: (event) => {
+            event.preventDefault();
+            if (viewingStats) router.navigate(PLANNER_TABS[activeSection].path);
+            else setChoosing(true);
+          },
         }} options={{
-          title: 'Задачи',
-          tabBarInactiveTintColor: viewingGoals ? c.accent : c.textFaint,
-          tabBarInactiveBackgroundColor: viewingGoals ? c.accentSoft : undefined,
-          tabBarIcon: ({ color }) => <ListIcon color={color as string} size={24} />,
+          title,
+          tabBarLabel: () => null,
+          tabBarAccessibilityLabel: viewingStats ? `Открыть раздел «${title}»` : `${title}. Выбрать раздел`,
+          tabBarItemStyle: { ...tabBarItemStyle, backgroundColor: listSection === 'goals' ? c.accentSoft : undefined },
+          tabBarIcon: ({ color }) => <PlannerIcon color={listSection === 'goals' ? c.accent : color as string} size={24} />,
         }} />
-        <Tabs.Screen name="statistics" options={{
+        <Tabs.Screen name="statistics" listeners={{
+          tabPress: (event) => {
+            if (!listSection) return;
+            event.preventDefault();
+            router.navigate({ pathname: '/(app)/(tabs)/statistics', params: { section: listSection } });
+          },
+        }} options={{
           title: 'Статистика',
           tabBarIcon: ({ color }) => <ChartIcon color={color as string} size={24} />,
         }} />
@@ -59,26 +81,23 @@ export default function TabsLayout() {
             <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Закрыть меню"
               onPress={() => setChoosing(false)} />
             <View accessibilityViewIsModal style={{
-              position: 'absolute', bottom: tabBarHeight + spacing.md, left: spacing.md + 3, width: 158,
-              backgroundColor: c.surface, borderColor: c.border, borderWidth: 1, borderRadius: radius.lg,
-              padding: spacing.xs, gap: spacing.xs, ...shadow.card,
+              position: 'absolute', bottom: tabBarHeight + spacing.md, left: spacing.md + 3,
+              flexDirection: 'row', backgroundColor: c.surface, borderColor: c.border,
+              borderWidth: 1, borderRadius: radius.lg, padding: spacing.xs, gap: spacing.xs, ...shadow.card,
             }}>
-              {[
-                { title: 'Задачи', path: '/(app)/(tabs)/tasks', selected: pathname === '/tasks', Icon: ListIcon },
-                { title: 'Цели', path: '/(app)/(tabs)', selected: viewingGoals, Icon: TargetIcon },
-              ].map(({ title, path, selected, Icon }) => (
-                <Pressable key={path} accessibilityRole="button" accessibilityState={{ selected }}
+              {Object.entries(PLANNER_TABS).map(([key, { title, path, Icon }]) => {
+                const selected = key === listSection;
+                return <Pressable key={path} accessibilityRole="button" accessibilityLabel={title}
+                  accessibilityState={{ selected }}
                   onPress={() => { setChoosing(false); router.navigate(path); }}
                   style={({ pressed }) => ({
-                    flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: spacing.sm,
-                    paddingHorizontal: spacing.sm, borderRadius: radius.sm,
+                    width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
+                    borderRadius: radius.sm,
                     backgroundColor: selected ? c.accentSoft : pressed ? c.surfaceAlt : c.surface,
                   })}>
-                  <Icon size={18} color={selected ? c.accent : c.textMuted} />
-                  <Text variant="label" style={{ flex: 1 }} tone={selected ? 'accent' : undefined}>{title}</Text>
-                  {selected ? <CheckIcon size={14} color={c.accent} /> : null}
-                </Pressable>
-              ))}
+                  <Icon size={24} color={selected ? c.accent : c.textMuted} />
+                </Pressable>;
+              })}
             </View>
           </View>
         </Modal>

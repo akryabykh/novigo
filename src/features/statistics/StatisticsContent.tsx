@@ -7,7 +7,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { listAchievements } from '../../core/data/achievements-repo';
 import { finalizeMedalPeriods } from '../../core/data/medals-repo';
 import type { DailyLog, Goal } from '../../core/domain';
-import { addDays, endOfWeek, enumerateDates, isActiveOn, isHabitScheduledOn, periodRange,
+import { addDays, endOfWeek, enumerateDates, goalCardProgress, isActiveOn, isHabitScheduledOn, periodRange,
   startOfMonth, startOfWeek, TIMEFRAMES } from '../../core/logic';
 import { qk } from '../../core/query';
 import { Button, Card, ProgressBar, SegmentedControl, Text } from '../../ui/components';
@@ -33,12 +33,16 @@ const EMPTY_LOGS: DailyLog[] = [];
 const pct = (value: number) => `${Math.round(100 * value)}%`;
 const shortDate = (day: string) => `${Number(day.slice(8))}.${day.slice(5, 7)}`;
 
-export function StatisticsContent() {
+export type StatisticsSection = typeof SECTIONS[number]['value'];
+
+export function StatisticsContent({ section, onSectionChange }: {
+  section: StatisticsSection;
+  onSectionChange: (section: StatisticsSection) => void;
+}) {
   const qc = useQueryClient();
   const { user } = useAuth();
   const uid = user?.id;
   const { today } = useCalendar();
-  const [section, setSection] = useState<'goals' | 'tasks'>('goals');
   const [range, setRange] = useState<'7' | '28' | 'month'>('28');
   const first = range === 'month' ? startOfMonth(today) : addDays(today, 1 - Number(range));
   const workspace = useWorkspace(uid);
@@ -62,7 +66,7 @@ export function StatisticsContent() {
   return (
     <View style={{ paddingTop: spacing.md, gap: spacing.lg }}>
       <Text variant="title">Статистика</Text>
-      <SegmentedControl segments={SECTIONS} value={section} onChange={setSection} />
+      <SegmentedControl segments={SECTIONS} value={section} onChange={onSectionChange} />
       <SegmentedControl segments={RANGES} value={range} onChange={setRange} />
       {workspace.isError ? (
         <Card style={{ gap: spacing.md }}>
@@ -187,17 +191,24 @@ function HabitStatistics({ today, first, goals, logs, firstGoal }: { today: stri
   const selected = focus ? history.get(focus.id) ?? [] : all;
   const periods = selected.filter((p) => p.date >= first);
   const summary = summarizeHabits(periods);
-  const streak = focus ? habitStreak(selected, today) : null;
+  const streak = focus && focus.mode !== 'cumulative' ? habitStreak(selected, today) : null;
   const dates = enumerateDates(first, today);
   const week = addDays(today, weekOffset * 7);
   const displayed = focus ? [focus] : habits;
   const compared = habits.filter((g) => comparison.includes(g.id));
+  const chartValues = (goal: Goal) => {
+    if (goal.mode !== 'cumulative') return averageByDate(history.get(goal.id) ?? []);
+    const contributions = logs.filter((log) => log.goalId === goal.id);
+    return new Map(dates.filter((date) => isActiveOn(goal, date))
+      .map((date) => [date, goalCardProgress(goal, contributions, date)]));
+  };
   const chart = compared.length ? compared.map((g, i) => ({
-    key: g.id, label: g.title, color: SERIES_COLORS[i], values: averageByDate(history.get(g.id) ?? []),
+    key: g.id, label: g.title, color: SERIES_COLORS[i], values: chartValues(g),
     connectGaps: g.timeframe !== 'day',
   })) : [{
     key: focus?.id ?? 'all', label: focus?.title ?? 'Все цели', color: c.accentStrong,
-    values: averageByDate(periods), connectGaps: focus ? focus.timeframe !== 'day' : false,
+    values: focus?.mode === 'cumulative' ? chartValues(focus) : averageByDate(periods),
+    connectGaps: focus ? focus.timeframe !== 'day' : false,
   }];
 
   if (!habits.length) return <>
@@ -230,6 +241,8 @@ function HabitStatistics({ today, first, goals, logs, firstGoal }: { today: stri
           <Text variant="caption" tone="muted">Частично · {summary.partial}</Text>
           <Text variant="caption" tone="muted">Пропущено · {summary.missed}</Text>
           {summary.open ? <Text variant="caption" tone="muted">В плане · {summary.open}</Text> : null}
+          {summary.ready ? <Text variant="caption" tone="muted">К завершению · {summary.ready}</Text> : null}
+          {summary.stopped ? <Text variant="caption" tone="muted">Остановлено · {summary.stopped}</Text> : null}
         </View>
         {streak ? <Text variant="label">Серия · {streak.current} · Рекорд · {streak.best}</Text> : null}
       </Card>
@@ -301,7 +314,8 @@ function WeekTable({ goals, logs, week, today }: { goals: Goal[]; logs: DailyLog
         const planned = date <= today && scheduled;
         const active = enumerateDates(periodRange(goal.timeframe, date).start, date);
         const total = Number(active.reduce((sum, day) => sum + (entries.get(`${goal.id}:${day}`) ?? 0), 0).toPrecision(15));
-        const progress = planned ? Math.min(1, total / goal.target) : 0;
+        const progress = !planned ? 0 : goal.mode === 'cumulative'
+          ? goalCardProgress(goal, logs, date) : Math.min(1, total / goal.target);
         return <View key={date} style={{ flex: 1, alignItems: 'center' }}
           accessible accessibilityLabel={`${goal.title}, ${shortDate(date)}, ${planned ? pct(progress) : scheduled ? 'запланировано' : 'вне расписания'}`}>
           <View style={{ width: 20, height: 20, borderRadius: radius.full, alignItems: 'center',

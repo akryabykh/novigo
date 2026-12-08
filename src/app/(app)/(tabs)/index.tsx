@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import type { Goal } from '../../../core/domain';
+import type { Goal, GoalCloseReason } from '../../../core/domain';
 import {
   canLogOn,
   computeRings,
   goalCurrent,
   goalsForScope,
+  isActiveOn,
   isHabitScheduledOn,
   redistributeWeights,
 } from '../../../core/logic';
@@ -17,7 +18,8 @@ import { useOptimisticLog } from '../../../features/calendar/useOptimisticLog';
 import { GoalRow } from '../../../features/goals/GoalRow';
 import { HorizonEditor, type SavePayload } from '../../../features/goals/HorizonEditor';
 import { useSaveGoals, useWorkspace, type GoalUpdate } from '../../../features/queries';
-import { EmptyState, GearIcon, PlusIcon, ProgressBar, Skeleton, Text } from '../../../ui/components';
+import { Button, EmptyState, GearIcon, PlusIcon, ProgressBar, Skeleton, Text } from '../../../ui/components';
+import { BottomSheet } from '../../../ui/components/BottomSheet';
 import { confirmAction } from '../../../ui/confirm';
 import { radius, spacing, timeframeColor, timeframeLabel } from '../../../ui/theme';
 import { useColors } from '../../../ui/theme-provider';
@@ -37,12 +39,14 @@ export default function HomeScreen() {
   const { today, scope, refDate } = cal;
 
   const { data: ws, isLoading, isError, refetch, isRefetching } = useWorkspace(uid);
-  const { logValue, saveError, clearSaveError } = useOptimisticLog(uid);
+  const { logValue, isSaving: savingLog, saveError, clearSaveError } = useOptimisticLog(uid);
   const saveGoals = useSaveGoals(uid, 'goal', scope, refDate);
 
   const [editing, setEditing] = useState(false);
   const [addNew, setAddNew] = useState(false);
   const [focusId, setFocusId] = useState<string>();
+  const [copyFrom, setCopyFrom] = useState<Goal>();
+  const [archiveOpen, setArchiveOpen] = useState(false);
 
   const logs = useMemo(() => ws?.logs ?? [], [ws]);
   // this screen shows only real goals (kind === 'goal'); tasks live on the Tasks tab
@@ -56,7 +60,10 @@ export default function HomeScreen() {
     return s;
   }, [logs, goalIds]);
 
-  const selectedGoals = goalsForScope(goals, scope, refDate);
+  const activeGoals = goals.filter((goal) => !goal.closedOn);
+  const archivedGoals = goals.filter((goal) => goal.closedOn)
+    .sort((a, b) => b.closedOn!.localeCompare(a.closedOn!));
+  const selectedGoals = goalsForScope(activeGoals, scope, refDate);
   const visibleGoals = selectedGoals.filter((goal) =>
     isHabitScheduledOn(goal, refDate) || goalCurrent(goal, logs, refDate) > 0);
   // completed goals sink to the bottom (stable within groups)
@@ -67,16 +74,23 @@ export default function HomeScreen() {
   });
   const writable = (g: Goal) => canLogOn(g, refDate, today);
   const completed = visibleGoals.filter((goal) => goalCurrent(goal, logs, refDate) >= goal.target).length;
-  const hasAnyGoals = goals.length > 0;
+  const hasAnyGoals = activeGoals.length > 0;
 
   const closeEditor = () => {
     setEditing(false);
     setFocusId(undefined);
     setAddNew(false);
+    setCopyFrom(undefined);
   };
-  const openAdd = () => {
+  const openAdd = (source?: Goal) => {
     if (saveGoals.isPending) return;
     saveGoals.reset();
+    setCopyFrom(source);
+    if (source) {
+      cal.setScope(source.timeframe);
+      cal.setRefDate(today);
+      setArchiveOpen(false);
+    }
     setAddNew(true);
     setEditing(true);
   };
@@ -92,8 +106,20 @@ export default function HomeScreen() {
   const deleteGoal = async (goal: Goal) => {
     if (!(await confirmAction(`Удалить привычку «${goal.title}»?`))) return;
     // redistribute weight ONLY among goals active in the same period (item 7)
-    const siblings = goalsForScope(goals, goal.timeframe, refDate).filter((x) => x.id !== goal.id);
+    const siblings = goalsForScope(activeGoals, goal.timeframe, refDate).filter((x) => x.id !== goal.id);
     saveGoals.mutate({ updates: redistribute(siblings, goal.weight), creates: [], deletes: [goal.id] });
+  };
+
+  const closeGoal = async (goal: Goal, reason: GoalCloseReason) => {
+    if (savingLog || saveGoals.isPending || !isActiveOn(goal, today)) return;
+    if (reason === 'stopped' &&
+      !(await confirmAction(`Прекратить отслеживание «${goal.title}»? Отметки останутся в статистике.`))) return;
+    saveGoals.mutate({
+      updates: [{ id: goal.id, title: goal.title, target: goal.target, weight: goal.weight,
+        endDate: goal.endDate, closedOn: today, closeReason: reason }],
+      creates: [],
+      deletes: [],
+    });
   };
 
   return (
@@ -123,6 +149,7 @@ export default function HomeScreen() {
           existing={selectedGoals}
           defaultStart={refDate > today ? refDate : today}
           addNew={addNew}
+          copyFrom={copyFrom}
           focusId={focusId}
           onSave={submitHorizon}
           onCancel={closeEditor}
@@ -156,7 +183,7 @@ export default function HomeScreen() {
                   <GearIcon size={18} color={c.textMuted} strokeWidth={1.9} />
                 </Pressable>
                 <Pressable
-                  onPress={openAdd}
+                  onPress={() => openAdd()}
                   hitSlop={6}
                   style={({ pressed }) => ({
                     flexDirection: 'row',
@@ -181,9 +208,9 @@ export default function HomeScreen() {
             <EmptyState
               emoji="🎯"
               title="Первая цель"
-              subtitle="Выбери расписание и отмечай прогресс по ходу дня."
+              subtitle="Выбери тип цели и отмечай прогресс в своём темпе."
               ctaTitle="Добавить цель"
-              onCta={openAdd}
+              onCta={() => openAdd()}
             />
           ) : (
             <View style={{ gap: spacing.md }}>
@@ -204,7 +231,10 @@ export default function HomeScreen() {
                   readOnly={!writable(g)}
                   onSave={writable(g) ? (id, v) => logValue(id, refDate, v) : undefined}
                   onEdit={() => openEdit(g.id)}
-                  onDelete={() => deleteGoal(g)}
+                  onFinish={g.mode === 'cumulative' && refDate === today ? () => { void closeGoal(g, 'completed'); } : undefined}
+                  onStop={refDate === today && isActiveOn(g, today) ? () => { void closeGoal(g, 'stopped'); } : undefined}
+                  onDelete={g.startDate > today ? () => { void deleteGoal(g); } : undefined}
+                  busy={savingLog || saveGoals.isPending}
                 />
               ))}
 
@@ -216,6 +246,25 @@ export default function HomeScreen() {
 
             </View>
           )}
+          {archivedGoals.length ? (
+            <Button title="Архив целей" variant="ghost" size="md" onPress={() => setArchiveOpen(true)} />
+          ) : null}
+          {archiveOpen ? (
+            <BottomSheet title="Архив целей" onClose={() => setArchiveOpen(false)}>
+              {archivedGoals.map((goal) => (
+                <View key={goal.id} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text variant="label">{goal.emoji || '🎯'} {goal.title}</Text>
+                    <Text variant="caption" tone="muted">
+                      {goal.closeReason === 'completed' ? 'Достигнута' : 'Отслеживание завершено'} · {goal.closedOn!.split('-').reverse().join('.')}
+                    </Text>
+                  </View>
+                  <Button title="Создать похожую" size="md" variant="secondary" fullWidth={false}
+                    onPress={() => openAdd(goal)} disabled={saveGoals.isPending} />
+                </View>
+              ))}
+            </BottomSheet>
+          ) : null}
         </>
       )}
     </CalendarScaffold>

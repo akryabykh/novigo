@@ -3,15 +3,7 @@ import { toGoal, type GoalRow } from './mappers';
 import { readPages } from './pages';
 import { supabase } from './supabase';
 
-/**
- * All active goals of a user — the recurring templates.
- *
- * `archived` is a latent soft-delete column (added back in migration 0002/0003).
- * The app currently HARD-deletes goals via save_horizon, so nothing sets
- * archived=true today — but the column and this `archived=false` filter are kept
- * intentionally so a future "archive instead of delete" flow needs no migration
- * (migrations are never rewritten here). Harmless while unused.
- */
+/** Load the workspace, including closed goals for historical calculations. */
 export async function listGoalsByUser(userId: string): Promise<Goal[]> {
   const data = await readPages<GoalRow>((from, to) => supabase
     .from('goals')
@@ -37,6 +29,7 @@ export interface NewGoal {
   unit?: Goal['unit'];
   emoji?: Goal['emoji'];
   step?: Goal['step'];
+  mode?: Goal['mode'];
 }
 
 /** Patch shape for an existing goal (kind & timeframe are immutable after creation). */
@@ -51,6 +44,8 @@ export interface GoalPatch {
   unit?: Goal['unit'];
   emoji?: Goal['emoji'];
   step?: Goal['step'];
+  closedOn?: string;
+  closeReason?: NonNullable<Goal['closeReason']>;
 }
 
 export interface SaveHorizonInput {
