@@ -79,6 +79,34 @@ describe('editor safety', () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ creates: [expect.objectContaining({ startDate, endDate })] }));
     await act(async () => { tree.unmount(); });
   });
+  test('a cumulative goal can be created or copied without carrying over its archive state', async () => {
+    const onSave = jest.fn();
+    const props = { scope: 'day' as const, existing: [], defaultStart: '2026-12-08', addNew: true,
+      onSave, onCancel: jest.fn() };
+    let tree: any;
+    await act(async () => { tree = create(<HorizonEditor {...props} />); });
+    await act(async () => { tree.root.findAllByType('Input')[0].props.onChangeText('Читать'); });
+    const mode = tree.root.findAllByType('Pressable').find((node: any) =>
+      node.props.children.props.children === 'До результата');
+    await act(async () => { mode.props.onPress(); });
+    await act(async () => { tree.root.findAllByType('Button')[0].props.onPress(); });
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ creates: [
+      expect.objectContaining({ title: 'Читать', mode: 'cumulative', weekdayMask: null, endDate: null }),
+    ] }));
+    const source = { ...goal('Читать'), mode: 'cumulative' as const, target: 100, unit: 'стр.',
+      closedOn: '2026-12-07', closeReason: 'completed' as const };
+    await act(async () => { tree.update(<HorizonEditor key="copy" {...props} copyFrom={source} />); });
+    await act(async () => { tree.root.findAllByType('Button')[0].props.onPress(); });
+    const lastSave = onSave.mock.lastCall?.[0];
+    expect(lastSave).toMatchObject({ updates: [], deletes: [], creates: [{
+      title: 'Читать', mode: 'cumulative', target: 100, unit: 'стр.', startDate: '2026-12-08', endDate: null,
+    }] });
+    const [copy] = (lastSave as { creates: object[] }).creates;
+    expect(copy).not.toHaveProperty('id');
+    expect(copy).not.toHaveProperty('closedOn');
+    await act(async () => { tree.unmount(); });
+  });
+
   test('a task saves exactly the selected tag', async () => {
     const onSave = jest.fn();
     let tree: any;

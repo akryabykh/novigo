@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import type { NewGoal } from '../../core/data';
-import type { Goal, GoalKind, Timeframe } from '../../core/domain';
+import type { Goal, GoalKind, GoalMode, Timeframe } from '../../core/domain';
 import { addDays, equalWeights, periodRange, redistributeWeights, validateWeights, weekdayMon0 } from '../../core/logic';
 import { WEEKDAYS_SHORT } from '../calendar/format';
 import type { GoalUpdate } from '../queries';
@@ -29,6 +29,7 @@ interface Row {
   unit: string;
   emoji: string;
   step: string;
+  mode: GoalMode;
 }
 
 const MONTHS_GEN = [
@@ -60,6 +61,7 @@ const blankRow = (start: string): Row => ({
   unit: '',
   emoji: '',
   step: '1',
+  mode: 'repeat',
 });
 
 // Разложить веса поровну по строкам (единый helper, сумма = ровно 100).
@@ -89,6 +91,7 @@ const fromGoal = (g: Goal): Row => ({
   unit: g.unit ?? '',
   emoji: g.emoji ?? '',
   step: String(g.step ?? 1),
+  mode: g.mode ?? 'repeat',
 });
 
 export interface SavePayload {
@@ -103,6 +106,7 @@ export function HorizonEditor({
   existing,
   defaultStart,
   addNew,
+  copyFrom,
   focusId,
   saving,
   serverError,
@@ -117,6 +121,7 @@ export function HorizonEditor({
   defaultStart: string;
   /** open with a fresh blank goal already prepended, ready to fill */
   addNew?: boolean;
+  copyFrom?: Goal;
   focusId?: string;
   saving?: boolean;
   /** message from a failed save mutation (kept open so the user can retry) */
@@ -131,7 +136,15 @@ export function HorizonEditor({
 
   const [rows, setRows] = useState<Row[]>(() => {
     const base = existing.map(fromGoal);
-    return addNew || base.length === 0 ? equalizeRows([blankRow(newStart), ...base]) : base;
+    if (!addNew && base.length) {
+      return isTask || focusId || validateWeights(existing).ok ? base : equalizeRows(base);
+    }
+    const next = blankRow(newStart);
+    if (copyFrom) {
+      const { title, target, weekdayMask, unit, emoji, step, mode } = fromGoal(copyFrom);
+      Object.assign(next, { title, target, weekdayMask, unit, emoji, step, mode });
+    }
+    return equalizeRows([next, ...base]);
   });
   const [originalIds] = useState(() => existing.map((g) => g.id));
   const [error, setError] = useState<string | null>(null);
@@ -152,7 +165,7 @@ export function HorizonEditor({
   const save = () => {
     if (saving) return;
     setError(null);
-    if (rows.length === 0) return setError(isTask ? 'Добавь хотя бы одну задачу' : 'Добавь хотя бы одну привычку');
+    if (rows.length === 0) return setError(isTask ? 'Добавь хотя бы одну задачу' : 'Добавь хотя бы одну цель');
     const parsed = rows.map((r) => ({
       row: r,
       title: r.title.trim(),
@@ -162,7 +175,7 @@ export function HorizonEditor({
     }));
     for (const p of parsed) {
       if (focusId && p.row.id !== focusId) continue;
-      if (!p.title) return setError(isTask ? 'У каждой задачи должно быть название' : 'У каждой привычки должно быть название');
+      if (!p.title) return setError(isTask ? 'У каждой задачи должно быть название' : 'У каждой цели должно быть название');
       if (!isTask && (!Number.isFinite(p.target) || p.target <= 0))
         return setError(`Кол-во (> 0) для «${p.title || '—'}»`);
       if (!isTask && (!Number.isFinite(p.step) || p.step <= 0))
@@ -192,12 +205,12 @@ export function HorizonEditor({
         unit: p.row.unit.trim() || null,
         emoji: p.row.emoji || null,
         step: p.step,
-        ...(scope === 'day' ? { weekdayMask: p.row.weekdayMask === 127 ? null : p.row.weekdayMask } : {}),
+        ...(scope === 'day' ? { weekdayMask: p.row.mode === 'cumulative' || p.row.weekdayMask === 127 ? null : p.row.weekdayMask } : {}),
       };
       if (p.row.id) updates.push({ id: p.row.id, title: p.title, target, weight, endDate, ...details });
       else
         creates.push({ kind, title: p.title, timeframe: scope, target, weight, startDate: p.row.startDate, endDate,
-          ...details });
+          ...(!isTask && p.row.mode === 'cumulative' ? { mode: p.row.mode } : {}), ...details });
     });
     const keptIds = new Set(rows.map((r) => r.id).filter(Boolean) as string[]);
     const deletes = originalIds.filter((id) => !keptIds.has(id));
@@ -230,7 +243,7 @@ export function HorizonEditor({
               justifyContent: 'center',
             }}>
             <Text variant="label" style={{ color }}>
-              ＋ Ещё {isTask ? 'задача' : 'привычка'}
+              ＋ Ещё {isTask ? 'задача' : 'цель'}
             </Text>
           </Pressable> : null}
           {!isTask && !focusId && rows.length > 1 ? (
@@ -282,7 +295,7 @@ export function HorizonEditor({
           ? scope === 'day'
             ? `Задача на этот день (${fmtDay(newStart)}).`
             : `Задачи только на ${scope === 'week' ? 'эту неделю' : 'этот месяц'} (с ${fmtDay(newStart)}).`
-          : `Новые привычки начнутся с ${fmtDay(defaultStart)}.`}
+          : `Новые цели начнутся с ${fmtDay(defaultStart)}.`}
       </Text>
 
       {rows.filter((row) => !focusId || row.id === focusId).map((r) => (
@@ -295,7 +308,7 @@ export function HorizonEditor({
                   editable={!saving}
                   value={r.title}
                   onChangeText={(t) => update(r.key, { title: t })}
-                  placeholder={isTask ? 'Название задачи' : 'Название привычки'}
+                  placeholder={isTask ? 'Название задачи' : 'Название цели'}
                 />
               </View>
               {!focusId ? <Pressable
@@ -308,6 +321,14 @@ export function HorizonEditor({
             </View>
 
             {isTask ? <TaskTagPicker value={r.tag ?? null} onChange={(tag) => update(r.key, { tag })} disabled={saving} /> : null}
+            {!isTask && !r.id ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
+                <Chip label="Повторять" color={color} active={r.mode === 'repeat'} disabled={saving}
+                  onPress={() => update(r.key, { mode: 'repeat' })} />
+                <Chip label="До результата" color={color} active={r.mode === 'cumulative'} disabled={saving}
+                  onPress={() => update(r.key, { mode: 'cumulative', endDate: null, weekdayMask: null })} />
+              </View>
+            ) : null}
 
             {!isTask ? (
               <View style={{ gap: spacing.sm }}>
@@ -336,7 +357,7 @@ export function HorizonEditor({
                 </View>
               </View>
             ) : null}
-            {!isTask && scope === 'day' ? (
+            {!isTask && r.mode === 'repeat' && scope === 'day' ? (
               <View style={{ gap: spacing.sm }}>
                 <Text variant="label">Расписание</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
@@ -366,14 +387,11 @@ export function HorizonEditor({
                     placeholder="вес %"
                   />
                 </View> : null}
-                <Chip disabled={saving} label="Навсегда" active={!r.endDate} color={color} onPress={() => update(r.key, { endDate: null })} />
-                <Chip
-                  disabled={saving}
-                  label="До даты"
-                  active={!!r.endDate}
-                  color={color}
-                  onPress={() => update(r.key, { endDate: r.endDate ?? addMonths(r.startDate, 1) })}
-                />
+                {r.mode === 'repeat' ? <>
+                  <Chip disabled={saving} label="Навсегда" active={!r.endDate} color={color} onPress={() => update(r.key, { endDate: null })} />
+                  <Chip disabled={saving} label="До даты" active={!!r.endDate} color={color}
+                    onPress={() => update(r.key, { endDate: r.endDate ?? addMonths(r.startDate, 1) })} />
+                </> : null}
               </View>
             ) : null}
 

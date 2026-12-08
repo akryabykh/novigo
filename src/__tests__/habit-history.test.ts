@@ -1,4 +1,5 @@
 import { expect, test } from '@jest/globals';
+import { canLogOn, computeRings, goalCurrent, goalMaxOnDate } from '../core/logic';
 import { dailySeries } from '../features/statistics/logic';
 import { habitHistory, habitStreak, summarizeHabits } from '../features/statistics/habit-history';
 import { log, mkGoal } from './fixtures';
@@ -28,4 +29,31 @@ test('daily award milestones preserve a record across rest and missed days', () 
     { timeframe: 'day', periodStart: '2026-12-01', periodEnd: '2026-12-01', completed: true, perfect: false },
   ], '2026-12-02');
   expect(series).toMatchObject({ current: 1, best: 2, next: 3, remaining: 2, perfectDay: true, tenDays: false });
+});
+
+test('cumulative goals carry progress across months and preserve past rings after closure', () => {
+  const goal = mkGoal({ id: 'book', timeframe: 'day', startDate: '2026-11-30', mode: 'cumulative', target: 100 });
+  const logs = [log('book', '2026-11-30', 30), log('book', '2026-12-02', 70)];
+
+  expect(goalCurrent(goal, logs, '2026-12-01')).toBe(30);
+  expect(goalMaxOnDate(goal, logs, '2026-11-30')).toBe(30);
+  expect(goalCurrent(goal, logs, '2026-12-02')).toBe(100);
+  const before = habitHistory([goal], logs, '2026-12-02').get('book')!;
+  expect(before).toMatchObject([{ status: 'ready', progress: 1 }]);
+
+  const closed = { ...goal, closedOn: '2026-12-02', closeReason: 'completed' as const };
+  expect(computeRings([closed], logs, '2026-12-01').day).toBeCloseTo(0.3);
+  expect(computeRings([closed], logs, '2026-12-03').day).toBe(0);
+  expect(canLogOn(closed, '2026-12-02', '2026-12-02', new Date(2026, 11, 2, 12).getTime())).toBe(false);
+  const after = habitHistory([closed], logs, '2026-12-10').get('book')!;
+  expect(after).toMatchObject([{ date: '2026-12-02', status: 'done', progress: 1 }]);
+});
+
+test('stopping a recurring goal preserves prior periods and ends its schedule', () => {
+  const goal = mkGoal({ id: 'habit', timeframe: 'day', startDate: '2026-12-01',
+    closedOn: '2026-12-03', closeReason: 'stopped' });
+  const history = habitHistory([goal], [log('habit', '2026-12-01', 1)], '2026-12-08').get('habit')!;
+  expect(history.map(({ date, status }) => [date, status])).toEqual([
+    ['2026-12-01', 'done'], ['2026-12-02', 'missed'], ['2026-12-03', 'stopped'],
+  ]);
 });

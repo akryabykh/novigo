@@ -57,11 +57,13 @@ export function activeDates(b: Bundle, today: string = todayISO()): string[] {
 export function computeXp(b: Bundle, today: string = todayISO()): number {
   const days = historyDates(b, today);
   if (days.length === 0) return 0;
-  let xp = 0;
+  let xp = b.goals.filter((g) => g.mode === 'cumulative' &&
+    g.closeReason === 'completed' && g.closedOn && g.closedOn <= today).length * XP.PER_GOAL;
 
-  const dayGoals = b.goals.filter((g) => g.timeframe === 'day');
-  const weekGoals = b.goals.filter((g) => g.timeframe === 'week');
-  const monthGoals = b.goals.filter((g) => g.timeframe === 'month');
+  const periodGoals = b.goals.filter((g) => g.mode !== 'cumulative');
+  const dayGoals = periodGoals.filter((g) => g.timeframe === 'day');
+  const weekGoals = periodGoals.filter((g) => g.timeframe === 'week');
+  const monthGoals = periodGoals.filter((g) => g.timeframe === 'month');
 
   // +10 per day a daily goal hits its target — only within the goal's active window
   for (const g of dayGoals) {
