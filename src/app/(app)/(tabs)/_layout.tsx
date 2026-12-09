@@ -51,7 +51,6 @@ export default function TabsLayout() {
           },
         }} options={{
           title,
-          tabBarLabel: () => null,
           tabBarAccessibilityLabel: viewingStats ? `Открыть раздел «${title}»` : `${title}. Выбрать раздел`,
           tabBarItemStyle: { ...tabBarItemStyle, backgroundColor: listSection === 'goals' ? c.accentSoft : undefined },
           tabBarIcon: ({ color }) => <PlannerIcon color={listSection === 'goals' ? c.accent : color as string} size={24} />,
