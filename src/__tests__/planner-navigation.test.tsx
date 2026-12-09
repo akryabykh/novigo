@@ -56,11 +56,12 @@ test.each([
   expect(tree.root.findAll(n => String(n.type) === 'Modal')).toHaveLength(0);
 });
 
-test('the planner button and its two choices have icons and accessible names', async () => {
+test('the planner tab names its active section and its menu only shows icons', async () => {
   mockPathname = '/';
   await act(async () => { tree = create(<TabsLayout />); });
   const tab = tree.root.findAllByType(Tabs.Screen).find((item) => item.props.name === 'tasks')!;
-  expect(tab.props.options.tabBarLabel()).toBeNull();
+  expect(tab.props.options.title).toBe('Цели');
+  expect(tab.props.options.tabBarLabel).toBeUndefined();
   await act(async () => tab.props.listeners.tabPress({ preventDefault: jest.fn() }));
   const modal = tree.root.findAll(n => String(n.type) === 'Modal')[0];
   const choices = modal.findAll(n => String(n.type) === 'Pressable' && n.props.accessibilityRole === 'button');
