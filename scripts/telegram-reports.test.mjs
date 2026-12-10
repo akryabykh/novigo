@@ -40,8 +40,8 @@ test('the summary uses calendar-period tasks and the Novigo goal ring', () => {
   const logs = ['daily', 'goal'].map((goalId) => ({ goalId, date: previous, value: 1 }));
   const [, week] = dueReports(today);
   const text = reportText(week, goals, logs);
-  assert.match(text, /Дневные задачи · 1 из 1/);
-  assert.match(text, /Задачи недели · 0 из 1/);
+  assert.match(text, /Дневные задачи · 1 из 1 \(100%\)/);
+  assert.match(text, /Задачи недели · 0 из 1 \(0%\)/);
   assert.ok(text.includes(`Прогресс целей · ${Math.round(computeRings([goals.at(-1)], logs, previous).week * 100)}%`));
 });
 
@@ -121,6 +121,7 @@ test('overlapping runs send one private message per closed period', async () => 
   await Promise.all([app(runRequest('scheduled')), app(runRequest('scheduled'))]);
   assert.deepEqual([...claims.values()], ['sent', 'sent', 'sent']);
   assert.equal(sent.length, 3);
+  assert.ok(sent.every(({ text, parse_mode }) => parse_mode === "HTML" && text.startsWith("<b>")));
   assert.ok(sent.every((message) => message.chat_id === 43 && message.reply_markup.inline_keyboard.length === 1));
   assert.deepEqual(await (await app(runRequest('send'))).json(), { status: 'already processed' });
 });

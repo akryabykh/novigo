@@ -96,7 +96,12 @@ export function handler(env, request = fetch, now = () => new Date()) {
     const parts = messageParts(text);
     for (const [index, part] of parts.entries()) {
       const result = await telegram('sendMessage', {
-        chat_id: chatId, text: part,
+        chat_id: chatId,
+        parse_mode: 'HTML',
+        text: part.split('\n').map((line, lineIndex) => {
+          const escaped = line.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+          return index === 0 && lineIndex === 0 ? `<b>${escaped}</b>` : escaped;
+        }).join('\n'),
         ...(index === parts.length - 1 ? {
           reply_markup: { inline_keyboard: [[{ text: 'Открыть Novigo', url: novigoUrl + 'statistics' }]] },
         } : {}),
