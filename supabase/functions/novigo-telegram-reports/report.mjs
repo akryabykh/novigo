@@ -22,9 +22,9 @@ export function dueReports(today) {
 }
 
 function heading({ kind, start, end }) {
-  if (kind === 'day') return `Итоги дня · ${dateFormat.format(new Date(end))}`;
-  if (kind === 'week') return `Итоги недели · ${dateFormat.format(new Date(start))} – ${dateFormat.format(new Date(end))}`;
-  return `Итоги месяца · ${monthFormat.format(new Date(end))} ${end.slice(0, 4)}`;
+  if (kind === 'day') return `📅 Итоги дня · ${dateFormat.format(new Date(end))}`;
+  if (kind === 'week') return `🗓️ Итоги недели · ${dateFormat.format(new Date(start))} – ${dateFormat.format(new Date(end))}`;
+  return `📊 Итоги месяца · ${monthFormat.format(new Date(end))} ${end.slice(0, 4)}`;
 }
 
 export function reportText(report, goals, logs) {
@@ -40,7 +40,7 @@ export function reportText(report, goals, logs) {
     });
     if (scoped.length) {
       const done = scoped.filter((task) => goalCurrent(task, logs, task.startDate) >= task.target).length;
-      lines.push(`${taskLabels[timeframe]} · ${done} из ${scoped.length}`);
+      lines.push(`${taskLabels[timeframe]} · ${done} из ${scoped.length} (${Math.round(done * 100 / scoped.length)}%)`);
     }
   }
   if (lines.length === 2) lines.push('Задачи · ничего не запланировано');
