@@ -24,10 +24,11 @@ test('desktop changes the period for both columns and narrow layout shows the se
     await act(async () => { tree = create(<PlannerScreen section="tasks" />); });
     const scaffold = () => tree.root.findByType(CalendarScaffold);
     const columns = () => scaffold().findAll((node) =>
-      String(node.type) === 'View' && typeof node.props.children === 'string').map((node) => node.props.children);
-    expect(columns()).toEqual(['Задачи · day', 'Цели · day']);
+      String(node.type) === 'View' && typeof node.props.children === 'string');
+    expect(columns().map((node) => node.props.children)).toEqual(['Задачи · day', 'Цели · day']);
+    expect(columns().map((node) => node.props.style.flex)).toEqual([1, 1]);
     await act(async () => { scaffold().props.onSelectScope('week'); });
-    expect(columns()).toEqual(['Задачи · week', 'Цели · week']);
+    expect(columns().map((node) => node.props.children)).toEqual(['Задачи · week', 'Цели · week']);
 
     mockDesktop = false;
     await act(async () => { tree.update(<PlannerScreen section="goals" />); });

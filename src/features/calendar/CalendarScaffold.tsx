@@ -23,8 +23,7 @@ const COUNT_SIZE = 24;
 
 export function CalendarScaffold({
   cal,
-  rings,
-  goalRings,
+  rings = { day: 0, week: 0, month: 0 },
   desktop = false,
   emptyRings,
   pendingTaskCounts,
@@ -40,8 +39,7 @@ export function CalendarScaffold({
   children,
 }: {
   cal: Calendar;
-  rings: Rings;
-  goalRings?: Rings;
+  rings?: Rings;
   desktop?: boolean;
   emptyRings?: Record<Timeframe, boolean>;
   pendingTaskCounts?: Record<Timeframe, number>;
@@ -60,7 +58,7 @@ export function CalendarScaffold({
   const { width } = useWindowDimensions();
   const ringsWidth = Math.min(width, CALENDAR_WIDTH) - 2 * spacing.xl - (ORDER.length - 1) * spacing.sm;
   const cardWidth = ringsWidth / ORDER.length - 2 * RING_BORDER;
-  const ringSize = desktop ? 44 : Math.max(1, Math.min(RING_SIZE, Math.floor(cardWidth - 2 * spacing.xs)));
+  const ringSize = Math.max(1, Math.min(RING_SIZE, Math.floor(cardWidth - 2 * spacing.xs)));
   const ringRadius = ringSize / 2;
   // Leave a gap between the two circles while keeping the badge in the corner.
   const countCenter = spacing.sm + COUNT_SIZE / 2;
@@ -117,77 +115,81 @@ export function CalendarScaffold({
                 <NavArrow disabled={navigationDisabled} label="›" description="Следующий период" onPress={() => stepPeriod(1)} />
               </View>
 
-              {/* rings selector */}
-              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-                {ORDER.map((tf) => {
-                  const active = tf === scope;
-                  const count = pendingTaskCounts?.[tf];
-                  return (
-                    <Pressable
-                      disabled={navigationDisabled}
-                      key={tf}
-                      onPress={() => onSelectScope(tf)}
-                      accessibilityRole="button"
-                      accessibilityHint={!emptyRings?.[tf] ? `Выполнено ${Math.round(rings[tf] * 100)}%` : undefined}
-                      accessibilityState={{ selected: active, disabled: navigationDisabled }}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        position: 'relative',
-                        alignItems: 'center',
-                        gap: spacing.sm,
-                        paddingTop: desktop ? spacing.sm : ringTop,
-                        paddingBottom: desktop ? spacing.sm : spacing.md,
-                        borderRadius: radius.lg,
-                        borderWidth: RING_BORDER,
-                        borderColor: active ? timeframeColor[tf] : c.border,
-                        backgroundColor: active ? c.surface : 'transparent',
-                      }}>
-                      {desktop && goalRings ? (
-                        <View style={{ flexDirection: 'row', gap: spacing.xl }}>
-                          <View style={{ alignItems: 'center', gap: spacing.xs }}>
-                            <ProgressRing progress={rings[tf]} size={ringSize} stroke={4}
-                              color={emptyRings?.[tf] ? c.textMuted : timeframeColor[tf]}
-                              label={emptyRings?.[tf] ? '—' : undefined} />
-                            <Text variant="caption" tone="muted">Задачи</Text>
-                          </View>
-                          <View style={{ alignItems: 'center', gap: spacing.xs }}>
-                            <ProgressRing progress={goalRings[tf]} size={ringSize} stroke={4} color={timeframeColor[tf]} />
-                            <Text variant="caption" tone="muted">Цели</Text>
-                          </View>
-                        </View>
-                      ) : (
+              {desktop ? (
+                <View style={{ flexDirection: 'row', alignSelf: 'center', gap: spacing.xs,
+                  padding: spacing.xs, backgroundColor: c.surfaceAlt, borderRadius: radius.md }}>
+                  {ORDER.map((tf) => {
+                    const active = tf === scope;
+                    return (
+                      <Pressable key={tf} accessibilityRole="button" disabled={navigationDisabled}
+                        accessibilityState={{ selected: active, disabled: navigationDisabled }}
+                        onPress={() => onSelectScope(tf)}
+                        style={{ paddingHorizontal: spacing.lg, height: 34, justifyContent: 'center',
+                          borderRadius: radius.sm, backgroundColor: active ? c.surface : 'transparent' }}>
+                        <Text variant="label" style={{ color: active ? timeframeColor[tf] : c.textMuted }}>
+                          {timeframeLabel[tf]}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : (
+                <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                  {ORDER.map((tf) => {
+                    const active = tf === scope;
+                    const count = pendingTaskCounts?.[tf];
+                    return (
+                      <Pressable
+                        disabled={navigationDisabled}
+                        key={tf}
+                        onPress={() => onSelectScope(tf)}
+                        accessibilityRole="button"
+                        accessibilityHint={!emptyRings?.[tf] ? `Выполнено ${Math.round(rings[tf] * 100)}%` : undefined}
+                        accessibilityState={{ selected: active, disabled: navigationDisabled }}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          position: 'relative',
+                          alignItems: 'center',
+                          gap: spacing.sm,
+                          paddingTop: ringTop,
+                          paddingBottom: spacing.md,
+                          borderRadius: radius.lg,
+                          borderWidth: RING_BORDER,
+                          borderColor: active ? timeframeColor[tf] : c.border,
+                          backgroundColor: active ? c.surface : 'transparent',
+                        }}>
                         <ProgressRing progress={rings[tf]} size={ringSize} stroke={8 * ringSize / RING_SIZE}
                           color={emptyRings?.[tf] ? c.textMuted : timeframeColor[tf]}
                           label={emptyRings?.[tf] ? '—' : undefined} />
-                      )}
-                      {count !== undefined ? (
-                        <View
-                          style={{
-                            position: 'absolute',
-                            top: spacing.sm,
-                            right: spacing.sm,
-                            width: COUNT_SIZE,
-                            height: COUNT_SIZE,
-                            borderRadius: radius.full,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: timeframeColor[tf],
-                          }}>
-                          <Text variant="caption" tone="onAccent" maxFontSizeMultiplier={1}
-                            style={{ fontSize: Math.min(typography.size.xs, 30 / String(count).length),
-                              fontVariant: ['tabular-nums'], includeFontPadding: false, textAlign: 'center' }}>
-                            {count}
-                          </Text>
-                        </View>
-                      ) : null}
-                      <Text variant="label" style={{ color: active ? timeframeColor[tf] : c.textMuted }}>
-                        {timeframeLabel[tf]}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                        {count !== undefined ? (
+                          <View
+                            style={{
+                              position: 'absolute',
+                              top: spacing.sm,
+                              right: spacing.sm,
+                              width: COUNT_SIZE,
+                              height: COUNT_SIZE,
+                              borderRadius: radius.full,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: timeframeColor[tf],
+                            }}>
+                            <Text variant="caption" tone="onAccent" maxFontSizeMultiplier={1}
+                              style={{ fontSize: Math.min(typography.size.xs, 30 / String(count).length),
+                                fontVariant: ['tabular-nums'], includeFontPadding: false, textAlign: 'center' }}>
+                              {count}
+                            </Text>
+                          </View>
+                        ) : null}
+                        <Text variant="label" style={{ color: active ? timeframeColor[tf] : c.textMuted }}>
+                          {timeframeLabel[tf]}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
 
               {saveError ? (
                 <Pressable

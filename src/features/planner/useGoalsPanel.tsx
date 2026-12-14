@@ -193,6 +193,16 @@ export function useGoalsPanel(cal: Calendar, desktop = false) {
             ) : null}
           </View>
 
+          {desktop || visibleGoals.length > 0 ? (
+            <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'center' }}>
+              <Text variant="caption" tone="muted">Выполнено {completed} из {visibleGoals.length}</Text>
+              <View style={{ flex: 1 }}>
+                <ProgressBar progress={visibleGoals.length ? completed / visibleGoals.length : 0}
+                  height={desktop ? 5 : undefined} color={desktop ? timeframeColor[scope] : c.accent} />
+              </View>
+            </View>
+          ) : null}
+
           {!hasAnyGoals ? (
             <EmptyState
               emoji="🎯"
@@ -203,14 +213,6 @@ export function useGoalsPanel(cal: Calendar, desktop = false) {
             />
           ) : (
             <View style={{ gap: spacing.md }}>
-              {visibleGoals.length > 0 ? (
-                <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'center' }}>
-                  <Text variant="caption" tone="muted">Выполнено {completed} из {visibleGoals.length}</Text>
-                  <View style={{ flex: 1 }}>
-                    <ProgressBar progress={completed / visibleGoals.length} color={c.accent} />
-                  </View>
-                </View>
-              ) : null}
               {orderedGoals.map((g) => (
                 <GoalRow
                   key={g.id}

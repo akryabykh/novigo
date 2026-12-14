@@ -1,4 +1,5 @@
-import { View, useWindowDimensions } from 'react-native';
+import { useState } from 'react';
+import { View } from 'react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
 
 import { Card, Text } from '../../ui/components';
@@ -9,8 +10,8 @@ export type ChartSeries = { key: string; label: string; color: string; values: M
 
 export function ProgressChart({ dates, series }: { dates: string[]; series: ChartSeries[] }) {
   const c = useColors();
-  const { width } = useWindowDimensions();
-  const chartWidth = Math.max(120, Math.min(width, 560) - 2 * (spacing.xl + spacing.lg) - 38);
+  const [plotWidth, setPlotWidth] = useState(0);
+  const chartWidth = Math.max(10, plotWidth);
   const height = 123;
   const x = (index: number) => dates.length === 1 ? chartWidth / 2 : 5 + index * (chartWidth - 10) / Math.max(1, dates.length - 1);
   const y = (progress: number) => 5 + (1 - progress) * (height - 10);
@@ -26,27 +27,30 @@ export function ProgressChart({ dates, series }: { dates: string[]; series: Char
     <Card style={{ gap: spacing.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
         accessible accessibilityLabel="График прогресса от 0 до 100 процентов">
-        <Svg width={chartWidth} height={height}>
-          {[0, 0.5, 1].map((value) => <Line key={value} x1={0} x2={chartWidth} y1={y(value)} y2={y(value)}
-            stroke={c.border} strokeWidth={1} />)}
-          {series.flatMap(({ key, color, values, connectGaps }) => {
-            let previous: { index: number; value: number } | undefined;
-            return dates.flatMap((date, index) => {
-              const value = values.get(date);
-              if (value === undefined) {
-                if (!connectGaps) previous = undefined;
-                return [];
-              }
-              const id = `${key}:${date}`;
-              const result = previous ? [
-                <Line key={`${id}:line`} x1={x(previous.index)} y1={y(previous.value)} x2={x(index)} y2={y(value)}
-                  stroke={color} strokeWidth={2.5} />,
-              ] : [];
-              previous = { index, value };
-              return [...result, <Circle key={id} cx={x(index)} cy={y(value)} r={2.8} fill={color} />];
-            });
-          })}
-        </Svg>
+        <View style={{ flex: 1, minWidth: 0, height, marginRight: spacing.sm }}
+          onLayout={({ nativeEvent }) => setPlotWidth(nativeEvent.layout.width)}>
+          <Svg width="100%" height={height}>
+            {[0, 0.5, 1].map((value) => <Line key={value} x1={0} x2={chartWidth} y1={y(value)} y2={y(value)}
+              stroke={c.border} strokeWidth={1} />)}
+            {series.flatMap(({ key, color, values, connectGaps }) => {
+              let previous: { index: number; value: number } | undefined;
+              return dates.flatMap((date, index) => {
+                const value = values.get(date);
+                if (value === undefined) {
+                  if (!connectGaps) previous = undefined;
+                  return [];
+                }
+                const id = `${key}:${date}`;
+                const result = previous ? [
+                  <Line key={`${id}:line`} x1={x(previous.index)} y1={y(previous.value)} x2={x(index)} y2={y(value)}
+                    stroke={color} strokeWidth={2.5} />,
+                ] : [];
+                previous = { index, value };
+                return [...result, <Circle key={id} cx={x(index)} cy={y(value)} r={2.8} fill={color} />];
+              });
+            })}
+          </Svg>
+        </View>
         <View style={{ height, justifyContent: 'space-between' }}>
           <Text variant="caption" tone="muted">100%</Text>
           <Text variant="caption" tone="muted">50%</Text>
