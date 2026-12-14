@@ -1,0 +1,261 @@
+import { useMemo, useState } from 'react';
+import { Pressable, View } from 'react-native';
+
+import type { Goal, TaskTag, Timeframe } from '../../core/domain';
+import {
+  addDays,
+  canLogOn,
+  computeTaskRings,
+  equalWeights,
+  goalCurrent,
+  goalsForScope,
+  isPeriodEditable,
+  periodRange,
+} from '../../core/logic';
+import { useAuth } from '../auth/auth-provider';
+import type { Calendar } from '../calendar/useCalendar';
+import { useOptimisticLog } from '../calendar/useOptimisticLog';
+import { QuickTask } from '../goals/QuickTask';
+import { TaskActions, type TaskActionAnchor } from '../goals/TaskActions';
+import { copyTaskIntoPeriod, createTaskInPeriod, isTaskDone, openTaskCounts } from '../goals/task-row-logic';
+import { TaskRow } from '../goals/TaskRow';
+import { filterTasksByTag, TASK_TAGS } from '../goals/task-tags';
+import { useMoveTask, useSaveGoals, useSetRestDay, useWorkspace, type GoalUpdate } from '../queries';
+import { Button, Card, EmptyState, PlusIcon, Skeleton, Text } from '../../ui/components';
+import { confirmAction } from '../../ui/confirm';
+import { radius, spacing, timeframeColor, timeframeLabel } from '../../ui/theme';
+import { useColors } from '../../ui/theme-provider';
+
+// Tasks keep equal weights; on delete re-split evenly among the remaining ones of
+// the SAME active period (item 7) — never touches tasks of another period.
+function equalizeTasks(siblings: Goal[]): GoalUpdate[] {
+  const w = equalWeights(siblings.length);
+  return siblings.map((x, i) => ({ id: x.id, title: x.title, target: x.target, weight: w[i], endDate: x.endDate }));
+}
+
+export function useTasksPanel(cal: Calendar, desktop = false) {
+  const c = useColors();
+  const { user } = useAuth();
+  const uid = user?.id;
+  const { today, scope, refDate } = cal;
+  const tomorrow = addDays(today, 1);
+
+  const { data: ws, isLoading, isError, refetch, isRefetching } = useWorkspace(uid);
+  const { logValues, saveError, clearSaveError } = useOptimisticLog(uid);
+  const saveGoals = useSaveGoals(uid, 'task', scope, refDate);
+  const copyTask = useSaveGoals(uid, 'task', scope, today);
+  const copyTomorrow = useSaveGoals(uid, 'task', 'day', tomorrow);
+  const moveTask = useMoveTask(uid);
+  const restDay = useSetRestDay(uid);
+
+  const [editing, setEditing] = useState(false);
+  const [actionAnchor, setActionAnchor] = useState<TaskActionAnchor>();
+  const [selectedTask, setSelectedTask] = useState<Goal | null>(null);
+  const [tagFilter, setTagFilter] = useState<TaskTag | null | 'all'>('all');
+
+  const logs = useMemo(() => ws?.logs ?? [], [ws]);
+  const tasks = useMemo(() => (ws ? ws.goals.filter((g) => g.kind === 'task') : []), [ws]);
+  const taskIds = useMemo(() => new Set(tasks.map((g) => g.id)), [tasks]);
+
+  const rings = useMemo(() => computeTaskRings(tasks, logs, refDate), [tasks, logs, refDate]);
+  const emptyRings = useMemo(() => ({
+    day: goalsForScope(tasks, 'day', refDate).length === 0,
+    week: goalsForScope(tasks, 'week', refDate).length === 0,
+    month: goalsForScope(tasks, 'month', refDate).length === 0,
+  }), [tasks, refDate]);
+  const pendingTaskCounts = useMemo(() => openTaskCounts(tasks, logs, refDate), [tasks, logs, refDate]);
+  const daysWithProgress = useMemo(() => {
+    const s = new Set<string>();
+    for (const l of logs) if (l.value > 0 && taskIds.has(l.goalId)) s.add(l.date);
+    return s;
+  }, [logs, taskIds]);
+
+  const selectedTasks = goalsForScope(tasks, scope, refDate);
+  const isRestDay = scope === 'day' && selectedTasks.length === 0 && (ws?.restDays ?? []).includes(refDate);
+  // done tasks sink to the bottom
+  const orderedTasks = filterTasksByTag(selectedTasks, tagFilter).sort((a, b) => {
+    const da = goalCurrent(a, logs, refDate) >= a.target ? 1 : 0;
+    const db = goalCurrent(b, logs, refDate) >= b.target ? 1 : 0;
+    return da - db;
+  });
+  const writable = (t: Goal) => canLogOn(t, refDate, today);
+  const hasAnyTasks = tasks.length > 0;
+  const canAdd = periodRange(scope, refDate).end >= today;
+  const openEditor = () => { if (canAdd) setEditing(true); };
+
+  const showPeriod = (period: Timeframe, date: string) => {
+    const range = periodRange(period, date);
+    cal.setScope(period);
+    cal.setRefDate(date > today && range.start <= today && today <= range.end ? today : date);
+  };
+
+  const closeActions = () => { setSelectedTask(null); saveGoals.reset(); copyTask.reset(); copyTomorrow.reset(); moveTask.reset(); };
+  const editTask = (title: string, tag: TaskTag | null) => {
+    if (!selectedTask) return;
+    saveGoals.mutate({ updates: [{ id: selectedTask.id, title, target: 1, weight: selectedTask.weight,
+      endDate: selectedTask.endDate, tag }], creates: [], deletes: [] }, { onSuccess: closeActions });
+  };
+
+  const deleteTask = async (task: Goal) => {
+    if (!desktop && !(await confirmAction(`Удалить задачу «${task.title}»?`))) return;
+    // re-split weights ONLY among tasks active in the same period (item 7)
+    const siblings = goalsForScope(tasks, task.timeframe, refDate).filter((x) => x.id !== task.id);
+    saveGoals.mutate({ updates: equalizeTasks(siblings), creates: [], deletes: [task.id] }, { onSuccess: closeActions });
+  };
+
+  const duplicateTask = () => {
+    if (!selectedTask || copyTask.isPending) return;
+    copyTask.mutate(copyTaskIntoPeriod(selectedTask, tasks, today), {
+      onSuccess: () => { closeActions(); cal.setRefDate(today); },
+    });
+  };
+  const duplicateTomorrow = () => {
+    if (!selectedTask || selectedTask.timeframe !== 'day' || copyTomorrow.isPending || isTaskDone(selectedTask, logs, refDate)) return;
+    copyTomorrow.mutate(createTaskInPeriod(selectedTask.title, selectedTask.tag, tasks, 'day', tomorrow), {
+      onSuccess: () => { closeActions(); showPeriod('day', tomorrow); },
+    });
+  };
+
+  const taskForm = editing ? (
+    <QuickTask
+      uid={uid}
+      tasks={tasks}
+      today={today}
+      date={refDate}
+      scope={scope}
+      onClose={() => setEditing(false)}
+      onSaved={(period, date) => { showPeriod(period, date); setEditing(false); }}
+      desktop={desktop}
+    />
+  ) : null;
+
+  const content = (
+    <>
+      {isLoading ? (
+        <View style={{ gap: spacing.md }}>
+          <Skeleton height={56} rounded={radius.lg} />
+          <Skeleton height={56} rounded={radius.lg} />
+        </View>
+      ) : editing && !desktop ? taskForm : (
+        <>
+          {/* header + add */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+            <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: timeframeColor[scope] }} />
+            <Text variant="heading" style={{ flex: 1 }}>
+              Задачи · {timeframeLabel[scope].toLowerCase()}
+            </Text>
+            {(desktop || hasAnyTasks) && !isRestDay ? (
+              <Pressable
+                disabled={!canAdd}
+                onPress={openEditor}
+                accessibilityRole="button"
+                accessibilityLabel="Добавить задачу"
+                hitSlop={6}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  paddingHorizontal: spacing.md,
+                  height: 34,
+                  borderRadius: radius.md,
+                  backgroundColor: c.surfaceAlt,
+                  opacity: !canAdd ? 0.45 : pressed ? 0.7 : 1,
+                })}>
+                <PlusIcon size={16} color={c.accent} strokeWidth={2.2} />
+                <Text variant="label" tone="accent">
+                  Добавить
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {hasAnyTasks && !isRestDay ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+              {[{ value: 'all' as const, label: 'Все' }, ...TASK_TAGS, { value: null, label: 'Без тега' }].map((option) => {
+                const active = tagFilter === option.value;
+                return <Pressable key={option.label} accessibilityRole="button" accessibilityState={{ selected: active }}
+                  onPress={() => setTagFilter(option.value)}
+                  style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md,
+                    backgroundColor: active ? c.accentSoft : c.surfaceAlt,
+                    borderWidth: 1, borderColor: active ? c.accent : c.border }}>
+                  <Text variant="caption" style={{ color: active ? c.accent : c.textMuted }}>{option.label}</Text>
+                </Pressable>;
+              })}
+            </View>
+          ) : null}
+
+          {scope === 'day' && selectedTasks.length === 0 && refDate >= today ? (
+            isRestDay ? <Card style={{ gap: spacing.sm }}>
+              <Text variant="heading">🌿 Выходной</Text>
+              <Text variant="caption" tone="muted">День не прибавит медаль, но сохранит серию.</Text>
+              <Button title="Отменить выходной" variant="secondary" size="md" loading={restDay.isPending}
+                onPress={() => restDay.mutate({ day: refDate, enabled: false })} />
+            </Card> : <Button title="Сделать выходным" variant="secondary" size="md" fullWidth={!desktop}
+              loading={restDay.isPending} onPress={() => restDay.mutate({ day: refDate, enabled: true })} />
+          ) : isRestDay ? <Card>
+            <Text variant="heading">🌿 Выходной</Text>
+            <Text variant="caption" tone="muted">Этот день уже закрыт. Серия сохранена.</Text>
+          </Card> : null}
+          {restDay.isError ? <Text variant="caption" tone="danger">{restDay.error.message}</Text> : null}
+
+          {isRestDay ? null : !hasAnyTasks ? (
+            <EmptyState
+              emoji="✅"
+              title="Задач пока нет"
+              subtitle="Добавь задачи на день, неделю и месяц — отмечай галочкой по мере выполнения."
+              ctaTitle={canAdd && !desktop ? "Добавить задачу" : undefined}
+              onCta={canAdd && !desktop ? openEditor : undefined}
+            />
+          ) : (
+            <View style={{ gap: spacing.md }}>
+              {orderedTasks.map((t) => (
+                <TaskRow
+                  key={t.id}
+                  task={t}
+                  logs={logs}
+                  date={refDate}
+                  readOnly={!writable(t)}
+                  onToggle={logValues}
+                  desktop={desktop}
+                  onActions={(anchor) => { setActionAnchor(anchor); setSelectedTask(t); saveGoals.reset(); moveTask.reset(); }}
+                />
+              ))}
+
+              {selectedTasks.length === 0 ? (
+                <Text variant="body" tone="muted">
+                  На «{timeframeLabel[scope].toLowerCase()}» задач нет.
+                </Text>
+              ) : orderedTasks.length === 0 ? (
+                <Text variant="body" tone="muted">По выбранному тегу задач нет.</Text>
+              ) : null}
+
+            </View>
+          )}
+          {desktop ? taskForm : null}
+          {selectedTask ? (
+            <TaskActions key={selectedTask.id} task={selectedTask} refDate={refDate} desktop={desktop} anchor={actionAnchor}
+              locked={!isPeriodEditable(selectedTask.timeframe, refDate)}
+              saving={saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending}
+              error={saveGoals.error?.message ?? copyTask.error?.message ?? copyTomorrow.error?.message ?? moveTask.error?.message ?? null}
+              onClose={closeActions}
+              onEdit={editTask}
+              onDelete={() => { void deleteTask(selectedTask); }}
+              onCopy={duplicateTask}
+              onCopyTomorrow={isTaskDone(selectedTask, logs, refDate) ? undefined : duplicateTomorrow}
+              onMove={(input) => {
+                if (input.to === selectedTask.timeframe) moveTask.mutate(input, { onSuccess: closeActions });
+              }} />
+          ) : null}
+        </>
+      )}
+    </>
+  );
+  return {
+    content, rings, daysWithProgress, isError, refetch, isRefetching,
+    navigationDisabled: editing || !!selectedTask || saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending || restDay.isPending,
+    onSelectScope: (period: typeof scope) => { cal.setScope(period); setEditing(false); },
+    saveError: saveGoals.isError && !editing ? saveGoals.error.message : saveError ? 'Не удалось сохранить отметку. Проверь соединение и повтори.' : null,
+    onDismissError: () => { clearSaveError(); saveGoals.reset(); },
+    emptyRings, pendingTaskCounts, restDays: new Set(ws?.restDays ?? []),
+  };
+}

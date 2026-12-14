@@ -88,6 +88,16 @@ export const supabase = createClient(clientUrl, anonKey || 'placeholder', {
   global: { fetch: fetchWithTimeout },
 });
 
+// Connect the websocket directly to Supabase. The Vercel REST rewrite is HTTP-only.
+export function createWorkspaceRealtimeClient(uid: string) {
+  return createClient(url || 'https://placeholder.supabase.co', anonKey || 'placeholder', {
+    accessToken: async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      return session?.user.id === uid ? session.access_token : null;
+    },
+  });
+}
+
 // Recovery lives in memory. An older PKCE link may use the original browser's
 // recovery verifier, but it must never populate the persisted login client.
 const recoveryStorage = new Map<string, string>();

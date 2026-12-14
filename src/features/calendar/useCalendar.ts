@@ -69,9 +69,12 @@ export function useCalendar(): Calendar {
   );
 
   const stepPeriod = useCallback((dir: 1 | -1) =>
-    setRefDate((current) =>
-      scope === 'day' ? addDays(current, dir) : scope === 'week' ? addDays(current, dir * 7) : addMonths(current, dir),
-    ), [scope]);
+    setRefDate((current) => {
+      if (scope === 'day') return addDays(current, dir);
+      const next = scope === 'week' ? addDays(current, dir * 7) : addMonths(current, dir);
+      const { start, end } = periodRange(scope, next);
+      return start <= today && today <= end ? today : next;
+    }), [scope, today]);
 
   const goToday = () => {
     setScopeState('day');

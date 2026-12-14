@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ChartIcon, ListIcon, TargetIcon, UserIcon } from '../../../ui/components';
+import { ChartIcon, ListIcon, TargetIcon, Text, UserIcon } from '../../../ui/components';
+import { useDesktopPlanner } from '../../../features/calendar/useDesktopPlanner';
 import { radius, shadow, spacing, typography } from '../../../ui/theme';
 import { useColors } from '../../../ui/theme-provider';
 
@@ -16,6 +17,7 @@ const PLANNER_TABS = {
 
 export default function TabsLayout() {
   const c = useColors();
+  const desktop = useDesktopPlanner();
   const router = useRouter();
   const pathname = usePathname();
   const { bottom } = useSafeAreaInsets();
@@ -30,11 +32,36 @@ export default function TabsLayout() {
 
   return (
     <>
+      {desktop ? (
+        <View style={{ backgroundColor: c.surface, borderBottomWidth: 1, borderColor: c.border }}>
+          <View style={{ width: '100%', maxWidth: 1200, alignSelf: 'center', paddingHorizontal: spacing.xl,
+            paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+            {[
+              { label: 'Планирование', Icon: ListIcon, selected: !!listSection,
+                open: () => router.navigate(PLANNER_TABS[activeSection].path) },
+              { label: 'Статистика', Icon: ChartIcon, selected: viewingStats,
+                open: () => router.navigate({ pathname: '/(app)/(tabs)/statistics', params: { section: activeSection } }) },
+              { label: 'Профиль', Icon: UserIcon, selected: pathname === '/profile',
+                open: () => router.navigate('/(app)/(tabs)/profile') },
+            ].map(({ label, Icon, selected, open }) => (
+              <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }} onPress={open}
+                style={({ pressed }) => ({
+                  flexDirection: 'row', alignItems: 'center', gap: spacing.sm, height: 36,
+                  paddingHorizontal: spacing.md, borderRadius: radius.md,
+                  backgroundColor: selected ? c.accentSoft : pressed ? c.surfaceAlt : c.surface,
+                })}>
+                <Icon size={18} color={selected ? c.accent : c.textMuted} />
+                <Text variant="label" tone={selected ? 'accent' : 'muted'}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
       <Tabs initialRouteName="tasks" screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: c.accent,
         tabBarInactiveTintColor: c.textFaint,
-        tabBarStyle: {
+        tabBarStyle: desktop ? { display: 'none' } : {
           backgroundColor: c.surface, borderColor: c.border, borderWidth: 1,
           borderRadius: radius.xl, marginHorizontal: spacing.md, marginBottom: spacing.sm,
           height: tabBarHeight, paddingTop: spacing.xs, paddingBottom: spacing.xs + safeBottom,
@@ -74,7 +101,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="family" options={{ href: null }} />
         <Tabs.Screen name="stopwatch" options={{ href: null }} />
       </Tabs>
-      {choosing ? (
+      {choosing && !desktop ? (
         <Modal visible transparent animationType="fade" onRequestClose={() => setChoosing(false)}>
           <View style={StyleSheet.absoluteFill}>
             <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Закрыть меню"

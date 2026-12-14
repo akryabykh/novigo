@@ -24,6 +24,8 @@ const COUNT_SIZE = 24;
 export function CalendarScaffold({
   cal,
   rings,
+  goalRings,
+  desktop = false,
   emptyRings,
   pendingTaskCounts,
   daysWithProgress,
@@ -39,6 +41,8 @@ export function CalendarScaffold({
 }: {
   cal: Calendar;
   rings: Rings;
+  goalRings?: Rings;
+  desktop?: boolean;
   emptyRings?: Record<Timeframe, boolean>;
   pendingTaskCounts?: Record<Timeframe, number>;
   daysWithProgress: Set<string>;
@@ -56,7 +60,7 @@ export function CalendarScaffold({
   const { width } = useWindowDimensions();
   const ringsWidth = Math.min(width, CALENDAR_WIDTH) - 2 * spacing.xl - (ORDER.length - 1) * spacing.sm;
   const cardWidth = ringsWidth / ORDER.length - 2 * RING_BORDER;
-  const ringSize = Math.max(1, Math.min(RING_SIZE, Math.floor(cardWidth - 2 * spacing.xs)));
+  const ringSize = desktop ? 44 : Math.max(1, Math.min(RING_SIZE, Math.floor(cardWidth - 2 * spacing.xs)));
   const ringRadius = ringSize / 2;
   // Leave a gap between the two circles while keeping the badge in the corner.
   const countCenter = spacing.sm + COUNT_SIZE / 2;
@@ -89,7 +93,7 @@ export function CalendarScaffold({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={c.accent} />}>
-        <View style={{ width: '100%', maxWidth: CALENDAR_WIDTH, flexGrow: 1, paddingHorizontal: spacing.xl, gap: spacing.lg }}>
+        <View style={{ width: '100%', maxWidth: desktop ? 1200 : CALENDAR_WIDTH, flexGrow: 1, paddingHorizontal: spacing.xl, gap: spacing.lg }}>
           {isError ? (
             <EmptyState
               emoji="⚠️"
@@ -100,12 +104,14 @@ export function CalendarScaffold({
             />
           ) : (
             <>
+              <View style={desktop ? { width: '100%', maxWidth: CALENDAR_WIDTH, alignSelf: 'center' } : undefined}>
               <DayWheel key={wheelReset} refDate={refDate} today={today} onSelect={setRefDate}
                 daysWithProgress={daysWithProgress} restDays={restDays} disabled={navigationDisabled} />
+              </View>
               <View {...swipe.panHandlers} style={{ gap: spacing.lg, flexGrow: 1 }}>
 
               {/* period navigator */}
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', ...(desktop ? { width: '100%', maxWidth: CALENDAR_WIDTH, alignSelf: 'center' } : {}) }}>
                 <NavArrow disabled={navigationDisabled} label="‹" description="Предыдущий период" onPress={() => stepPeriod(-1)} />
                 <Text variant="heading" style={{ textAlign: 'center', flex: 1, paddingHorizontal: spacing.xs }}>{periodTitle(scope, refDate, today)}</Text>
                 <NavArrow disabled={navigationDisabled} label="›" description="Следующий период" onPress={() => stepPeriod(1)} />
@@ -130,16 +136,31 @@ export function CalendarScaffold({
                         position: 'relative',
                         alignItems: 'center',
                         gap: spacing.sm,
-                        paddingTop: ringTop,
-                        paddingBottom: spacing.md,
+                        paddingTop: desktop ? spacing.sm : ringTop,
+                        paddingBottom: desktop ? spacing.sm : spacing.md,
                         borderRadius: radius.lg,
                         borderWidth: RING_BORDER,
                         borderColor: active ? timeframeColor[tf] : c.border,
                         backgroundColor: active ? c.surface : 'transparent',
                       }}>
-                      <ProgressRing progress={rings[tf]} size={ringSize} stroke={8 * ringSize / RING_SIZE}
-                        color={emptyRings?.[tf] ? c.textMuted : timeframeColor[tf]}
-                        label={emptyRings?.[tf] ? '—' : undefined} />
+                      {desktop && goalRings ? (
+                        <View style={{ flexDirection: 'row', gap: spacing.xl }}>
+                          <View style={{ alignItems: 'center', gap: spacing.xs }}>
+                            <ProgressRing progress={rings[tf]} size={ringSize} stroke={4}
+                              color={emptyRings?.[tf] ? c.textMuted : timeframeColor[tf]}
+                              label={emptyRings?.[tf] ? '—' : undefined} />
+                            <Text variant="caption" tone="muted">Задачи</Text>
+                          </View>
+                          <View style={{ alignItems: 'center', gap: spacing.xs }}>
+                            <ProgressRing progress={goalRings[tf]} size={ringSize} stroke={4} color={timeframeColor[tf]} />
+                            <Text variant="caption" tone="muted">Цели</Text>
+                          </View>
+                        </View>
+                      ) : (
+                        <ProgressRing progress={rings[tf]} size={ringSize} stroke={8 * ringSize / RING_SIZE}
+                          color={emptyRings?.[tf] ? c.textMuted : timeframeColor[tf]}
+                          label={emptyRings?.[tf] ? '—' : undefined} />
+                      )}
                       {count !== undefined ? (
                         <View
                           style={{

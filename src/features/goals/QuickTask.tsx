@@ -2,18 +2,17 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { Goal, TaskTag, Timeframe } from '../../core/domain';
-import { periodRange, TIMEFRAMES } from '../../core/logic';
-import { Button, Card, Input, SegmentedControl, Text } from '../../ui/components';
-import { spacing, timeframeLabel } from '../../ui/theme';
+import { periodRange } from '../../core/logic';
+import { Button, Card, Input, Text } from '../../ui/components';
+import { BottomSheet } from '../../ui/components/BottomSheet';
+import { spacing } from '../../ui/theme';
 import { periodTitle } from '../calendar/format';
 import { useSaveGoals } from '../queries';
-import { isRealDate } from './editor-validation';
 import { createTaskInPeriod } from './task-row-logic';
 import { TaskTagPicker } from './TaskTagPicker';
 
-const periods = TIMEFRAMES.map((value) => ({ value, label: timeframeLabel[value] }));
-
-export function QuickTask({ uid, tasks, today, date, scope, onClose, onSaved }: {
+export function QuickTask({ uid, tasks, today, date, scope, onClose, onSaved, desktop = false }: {
+  desktop?: boolean;
   uid: string | undefined;
   tasks: Goal[];
   today: string;
@@ -23,57 +22,37 @@ export function QuickTask({ uid, tasks, today, date, scope, onClose, onSaved }: 
   onSaved: (period: Timeframe, date: string) => void;
 }) {
   const [title, setTitle] = useState('');
-  const [period, setPeriod] = useState(scope);
-  const [destination, setDestination] = useState(() => periodRange(scope, date).end < today ? today : date);
-  const [tag, setTag] = useState<TaskTag | null>(null);
-  const [details, setDetails] = useState(false);
-  const [error, setError] = useState('');
-  const mutation = useSaveGoals(uid, 'task', period, destination);
+  const [tag, setTag] = useState<TaskTag | null>();
+  const mutation = useSaveGoals(uid, 'task', scope, date);
+  const canSave = Boolean(title.trim()) && tag !== undefined && periodRange(scope, date).end >= today;
 
   const save = () => {
-    if (mutation.isPending) return;
-    const name = title.trim();
-    if (!name) { setError('Введите название задачи'); return; }
-    if (!isRealDate(destination) || periodRange(period, destination).end < today) {
-      setError('Выберите дату в текущем или будущем периоде');
-      setDetails(true);
-      return;
-    }
-    setError('');
-    mutation.mutate(createTaskInPeriod(name, tag, tasks, period, destination), {
-      onSuccess: () => onSaved(period, destination),
+    if (mutation.isPending || !canSave || tag === undefined) return;
+    mutation.mutate(createTaskInPeriod(title.trim(), tag, tasks, scope, date), {
+      onSuccess: () => onSaved(scope, date),
     });
   };
 
-  return (
-    <Card style={{ gap: spacing.md }}>
+  const fields = (
+    <>
       <Input accessibilityLabel="Название задачи" placeholder="Название задачи" value={title} autoFocus
         onChangeText={setTitle} onSubmitEditing={save} editable={!mutation.isPending} />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm }}>
-        <Text variant="caption" tone="muted">
-          {isRealDate(destination) ? periodTitle(period, destination, today) : timeframeLabel[period]}
-        </Text>
-        <Button title={details ? 'Скрыть детали' : 'Период и тег'} variant="ghost" size="md" fullWidth={false}
-          disabled={mutation.isPending} onPress={() => setDetails(!details)} />
-      </View>
-      {details ? (
-        <View style={{ gap: spacing.sm }}>
-          <SegmentedControl segments={periods} value={period}
-            onChange={(value) => { if (!mutation.isPending) setPeriod(value); }} />
-          <Input label="Дата" value={destination} placeholder="ГГГГ-ММ-ДД" maxLength={10}
-            editable={!mutation.isPending} onChangeText={setDestination} />
-          <TaskTagPicker value={tag} onChange={setTag} disabled={mutation.isPending} />
-        </View>
+      <Text variant="caption" tone="muted">{periodTitle(scope, date, today)}</Text>
+      <TaskTagPicker value={tag} onChange={setTag} disabled={mutation.isPending} required />
+      {mutation.isError ? (
+        <Text variant="caption" tone="danger">{mutation.error?.message || 'Не удалось сохранить задачу'}</Text>
       ) : null}
-      {error || mutation.isError ? (
-        <Text variant="caption" tone="danger">{error || mutation.error?.message || 'Не удалось сохранить задачу'}</Text>
-      ) : null}
-      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-        <View style={{ flex: 1 }}>
-          <Button title="Добавить задачу" size="md" onPress={save} loading={mutation.isPending} />
+      <View style={{ flexDirection: 'row', gap: spacing.sm, justifyContent: desktop ? 'flex-end' : undefined }}>
+        <View style={desktop ? undefined : { flex: 1 }}>
+          <Button title="Добавить задачу" size="md" style={desktop ? { height: 36 } : undefined} onPress={save} disabled={!canSave} loading={mutation.isPending} />
         </View>
-        <Button title="Отмена" size="md" variant="secondary" fullWidth={false} onPress={onClose} disabled={mutation.isPending} />
+        <Button title="Отмена" size="md" style={desktop ? { height: 36 } : undefined} variant="secondary" fullWidth={false} onPress={onClose} disabled={mutation.isPending} />
       </View>
-    </Card>
+    </>
+  );
+  return desktop ? (
+    <BottomSheet desktop title="Новая задача" onClose={() => { if (!mutation.isPending) onClose(); }}>{fields}</BottomSheet>
+  ) : (
+    <Card style={{ gap: spacing.md }}>{fields}</Card>
   );
 }
