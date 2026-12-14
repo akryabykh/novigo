@@ -78,6 +78,20 @@ export function reportText(report, goals, logs) {
   return lines.join('\n');
 }
 
+export function planText(date, goals, logs) {
+  const lines = [`☀️ План на ${dateFormat.format(new Date(date))}`];
+  const openTasks = goals.filter((goal) => goal.kind === 'task' &&
+    isActiveOn(goal, date) && goalCurrent(goal, logs, date) < goal.target);
+  for (const timeframe of TIMEFRAMES) {
+    const tasks = openTasks.filter((task) => task.timeframe === timeframe);
+    if (!tasks.length) continue;
+    lines.push('', taskLabels[timeframe]);
+    for (const task of tasks) lines.push(`• ${task.title.replace(/\s+/g, ' ').trim()}`);
+  }
+  if (!openTasks.length) lines.push('', 'Открытых задач нет.');
+  return lines.join('\n');
+}
+
 export function findPrivateChat(updates, username) {
   const expected = username.replace(/^@/, '').toLowerCase();
   if (!expected) return null;
