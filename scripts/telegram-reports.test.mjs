@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { handler } from '../supabase/functions/novigo-telegram-reports/index.mjs';
-import { dueReports, findPrivateChat, localTime, reportText } from '../supabase/functions/novigo-telegram-reports/report.mjs';
+import { dueReports, findPrivateChat, localTime, planText, reportText } from '../supabase/functions/novigo-telegram-reports/report.mjs';
 import { computeRings } from '../src/core/logic/index.ts';
 
 const today = '2029-01-01';
@@ -81,6 +81,7 @@ function fakeServices({ updates = [startMessage('owner', 43)], sendResult } = {}
   let link;
   const claims = new Map();
   const sent = [];
+  const deliveryDates = new Map();
   const request = async (input, init = {}) => {
     const url = new URL(input);
     const resource = url.pathname.split('/').at(-1);
@@ -106,6 +107,7 @@ function fakeServices({ updates = [startMessage('owner', 43)], sendResult } = {}
       if (init.method === 'POST') {
         if (claims.has(body.kind)) return Response.json([]);
         claims.set(body.kind, 'sending');
+        deliveryDates.set(body.kind, body.period_end);
         return Response.json([body]);
       }
       if (init.method === 'PATCH' || init.method === 'DELETE') {
@@ -114,11 +116,11 @@ function fakeServices({ updates = [startMessage('owner', 43)], sendResult } = {}
         else claims.delete(kind);
         return new Response(null, { status: 204 });
       }
-      return Response.json([...claims].map(([kind]) => ({ kind })));
+      return Response.json([...claims].map(([kind]) => ({ kind, period_end: deliveryDates.get(kind) })));
     }
     assert.equal(resource, 'goals');
     assert.equal(url.searchParams.get('user_id'), `eq.${ownerId}`);
-    assert.equal(url.searchParams.get('start_date'), `lte.${previous}`);
+    assert.ok([`lte.${previous}`, `lte.${today}`].includes(url.searchParams.get('start_date')));
     return Response.json([]);
   };
   return { request, claims, sent };
@@ -165,4 +167,34 @@ test('a rejected Telegram request can be retried on the next run', async () => {
   await app(runRequest('scheduled'));
   assert.equal(claims.size, 3);
   assert.equal(sent.length, 4);
+});
+
+
+test('the morning plan lists even one open task and excludes finished and future tasks', () => {
+  const task = { kind: 'task', timeframe: 'week', startDate: today, endDate: '2029-01-07', target: 1 };
+  const goals = [
+    { ...task, id: 'todo', title: 'Открытая задача' },
+    { ...task, id: 'done', title: 'Готовая задача' },
+    { ...task, id: 'later', title: 'Будущая задача', startDate: '2029-01-08', endDate: '2029-01-14' },
+  ];
+  const text = planText(today, goals, [{ goalId: 'done', date: today, value: 1 }]);
+  assert.match(text, /Задачи недели\n• Открытая задача/);
+  assert.doesNotMatch(text, /Готовая задача|Будущая задача/);
+  assert.match(planText(today, [], []), /Открытых задач нет/);
+});
+
+test('the 8 AM run sends the morning plan once, including when empty', async () => {
+  const { request, sent, claims } = fakeServices();
+  let time = reportTime;
+  const app = handler(environment, request, () => time);
+  await app(runRequest('scheduled'));
+  assert.equal(claims.has('plan'), false);
+
+  time = new Date('2029-01-01T01:00:00Z');
+  await Promise.all([app(runRequest('scheduled')), app(runRequest('scheduled'))]);
+  assert.equal(claims.get('plan'), 'sent');
+  assert.equal(sent.length, 4);
+  assert.match(sent.at(-1).text, /План на 1 января/);
+  assert.match(sent.at(-1).text, /Открытых задач нет/);
+  assert.equal(sent.at(-1).reply_markup.inline_keyboard[0][0].url, 'https://novigo-orpin.vercel.app/tasks');
 });

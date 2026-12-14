@@ -1,4 +1,4 @@
-import { dueReports, findPrivateChat, localTime, messageParts, novigoUrl, reportText } from './report.mjs';
+import { dueReports, findPrivateChat, localTime, messageParts, novigoUrl, planText, reportText } from './report.mjs';
 
 const pageSize = 500;
 const encoder = new TextEncoder();
@@ -92,7 +92,7 @@ export function handler(env, request = fetch, now = () => new Date()) {
     return { goals, logs };
   }
 
-  async function sendReport(chatId, text) {
+  async function sendReport(chatId, text, page = 'statistics') {
     const parts = messageParts(text);
     for (const [index, part] of parts.entries()) {
       const result = await telegram('sendMessage', {
@@ -103,7 +103,7 @@ export function handler(env, request = fetch, now = () => new Date()) {
           return index === 0 && lineIndex === 0 ? `<b>${escaped}</b>` : escaped;
         }).join('\n'),
         ...(index === parts.length - 1 ? {
-          reply_markup: { inline_keyboard: [[{ text: 'Открыть Novigo', url: novigoUrl + 'statistics' }]] },
+          reply_markup: { inline_keyboard: [[{ text: 'Открыть Novigo', url: novigoUrl + page }]] },
         } : {}),
       });
       if (!result.ok) return index === 0 ? result : {};
@@ -122,7 +122,7 @@ export function handler(env, request = fetch, now = () => new Date()) {
     if (!claims.length) return 'skipped';
     let result;
     try {
-      result = await sendReport(chatId, text);
+      result = await sendReport(chatId, text, report.kind === 'plan' ? 'tasks' : 'statistics');
     } catch {
       // The request may have reached Telegram. Keep the claim to prevent a duplicate.
       await db('telegram_report_deliveries', key, { method: 'PATCH', body: JSON.stringify({ status: 'uncertain' }) });
@@ -174,15 +174,23 @@ export function handler(env, request = fetch, now = () => new Date()) {
         const result = await sendReport(chatId, reportText(due[0], goals, logs));
         return Response.json({ status: result.ok ? 'sent' : 'failed' });
       }
+      const includePlan = mode === 'scheduled' && hour >= 8;
+      if (includePlan) due.push({ kind: 'plan', end: date });
       const processed = await db('telegram_report_deliveries', {
-        select: 'kind', user_id: `eq.${ownerId}`, period_end: `eq.${due[0].end}`,
+        select: 'kind,period_end', user_id: `eq.${ownerId}`,
+        period_end: includePlan ? `in.(${due[0].end},${date})` : `eq.${due[0].end}`,
       });
-      const periods = due.filter(({ kind }) => !processed.some((record) => record.kind === kind));
+      const periods = due.filter(({ kind, end }) =>
+        !processed.some((record) => record.kind === kind && record.period_end === end));
       if (!periods.length) return Response.json({ status: 'already processed' });
-      const data = await workspace(ownerId, due[0].end);
+      const hasPlan = periods.some(({ kind }) => kind === 'plan');
+      const data = await workspace(ownerId, hasPlan ? date : due[0].end);
       const outcomes = [];
       for (const period of periods) {
-        outcomes.push({ kind: period.kind, status: await deliver(ownerId, chatId, period, reportText(period, data.goals, data.logs)) });
+        const text = period.kind === 'plan'
+          ? planText(date, data.goals, data.logs)
+          : reportText(period, data.goals, data.logs);
+        outcomes.push({ kind: period.kind, status: await deliver(ownerId, chatId, period, text) });
       }
       return Response.json({ outcomes });
     } catch {
