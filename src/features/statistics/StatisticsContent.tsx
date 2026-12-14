@@ -35,8 +35,9 @@ const shortDate = (day: string) => `${Number(day.slice(8))}.${day.slice(5, 7)}`;
 
 export type StatisticsSection = typeof SECTIONS[number]['value'];
 
-export function StatisticsContent({ section, onSectionChange }: {
+export function StatisticsContent({ section, onSectionChange, desktop = false }: {
   section: StatisticsSection;
+  desktop?: boolean;
   onSectionChange: (section: StatisticsSection) => void;
 }) {
   const qc = useQueryClient();
@@ -46,45 +47,65 @@ export function StatisticsContent({ section, onSectionChange }: {
   const [range, setRange] = useState<'7' | '28' | 'month'>('28');
   const first = range === 'month' ? startOfMonth(today) : addDays(today, 1 - Number(range));
   const workspace = useWorkspace(uid);
-  const medals = useMedalResults(uid, section === 'tasks');
+  const showTasks = desktop || section === 'tasks';
+  const medals = useMedalResults(uid, showTasks);
   const achievements = useQuery({
     queryKey: qk.achievements(uid ?? 'anon'),
     queryFn: () => listAchievements(uid!),
-    enabled: !!uid && section === 'goals',
+    enabled: !!uid && (desktop || section === 'goals'),
   });
   const firstGoal = achievements.data?.some((achievement) => achievement.code === 'first_goal') ?? false;
 
   useFocusEffect(useCallback(() => {
-    if (!uid || section !== 'tasks' || !today) return;
+    if (!uid || !showTasks || !today) return;
     let active = true;
     void finalizeMedalPeriods(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC').then((count) => {
       if (count && active) void qc.invalidateQueries({ queryKey: qk.medals(uid) });
     }).catch(() => { /* Cached results are still readable while offline. */ });
     return () => { active = false; };
-  }, [uid, qc, today, section]));
+  }, [uid, qc, today, showTasks]));
+
+  const goals = workspace.data?.goals ?? EMPTY_GOALS;
+  const logs = workspace.data?.logs ?? EMPTY_LOGS;
+  const daySummary = <DaySummary desktop={desktop} date={today} goals={goals} logs={logs}
+    restDay={workspace.data?.restDays?.includes(today) ?? false} />;
+  const tasks = medals.isError ? (
+    <Card style={{ gap: spacing.md }}>
+      <Text tone="danger">Не удалось загрузить серии и медали.</Text>
+      <Button title="Повторить" variant="secondary" fullWidth={!desktop} onPress={() => void medals.refetch()} />
+    </Card>
+  ) : medals.isPending ? <Text tone="muted">Загружаем историю…</Text> : (
+    <TaskStatistics results={medals.data ?? []} today={today} first={first} goals={goals} logs={logs} />
+  );
+  const habits = <HabitStatistics firstGoal={firstGoal} today={today} first={first}
+    goals={goals} logs={logs} desktop={desktop} />;
+  const rangeControl = <SegmentedControl segments={RANGES} value={range} onChange={setRange} />;
 
   return (
     <View style={{ paddingTop: spacing.md, gap: spacing.lg }}>
       <Text variant="title">Статистика</Text>
-      <SegmentedControl segments={SECTIONS} value={section} onChange={onSectionChange} />
-      <SegmentedControl segments={RANGES} value={range} onChange={setRange} />
+      {!desktop ? <SegmentedControl segments={SECTIONS} value={section} onChange={onSectionChange} /> : null}
+      {desktop ? <View style={{ width: 360, maxWidth: '100%' }}>{rangeControl}</View> : rangeControl}
       {workspace.isError ? (
         <Card style={{ gap: spacing.md }}>
           <Text tone="danger">Не удалось загрузить данные.</Text>
-          <Button title="Повторить" variant="secondary" onPress={() => void workspace.refetch()} />
+          <Button title="Повторить" variant="secondary" fullWidth={!desktop} onPress={() => void workspace.refetch()} />
         </Card>
-      ) : workspace.isLoading ? <Text tone="muted">Загружаем данные…</Text> : section === 'goals' ? (
-        <HabitStatistics firstGoal={firstGoal} today={today} first={first} goals={workspace.data?.goals ?? EMPTY_GOALS} logs={workspace.data?.logs ?? EMPTY_LOGS} />
-      ) : (
+      ) : workspace.isLoading ? <Text tone="muted">Загружаем данные…</Text> : desktop ? (
         <>
-          <DaySummary date={today} goals={workspace.data?.goals ?? EMPTY_GOALS}
-            logs={workspace.data?.logs ?? EMPTY_LOGS} restDay={workspace.data?.restDays?.includes(today) ?? false} />
-          {medals.isError ? <Card style={{ gap: spacing.md }}>
-            <Text tone="danger">Не удалось загрузить серии и медали.</Text>
-            <Button title="Повторить" variant="secondary" onPress={() => void medals.refetch()} />
-          </Card> : medals.isPending ? <Text tone="muted">Загружаем историю…</Text> :
-            <TaskStatistics results={medals.data ?? []} today={today} first={first}
-              goals={workspace.data?.goals ?? EMPTY_GOALS} logs={workspace.data?.logs ?? EMPTY_LOGS} />}
+          {daySummary}
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xl }}>
+            <View style={{ flex: 1, minWidth: 0, gap: spacing.lg }}>{tasks}</View>
+            <View style={{ flex: 1, minWidth: 0, gap: spacing.lg }}>
+              <Text variant="heading">Прогресс целей</Text>
+              {habits}
+            </View>
+          </View>
+        </>
+      ) : section === 'goals' ? habits : (
+        <>
+          {daySummary}
+          {tasks}
         </>
       )}
     </View>
@@ -178,7 +199,7 @@ function Achievements({ entries }: { entries: { title: string; detail: string; e
   </Card>;
 }
 
-function HabitStatistics({ today, first, goals, logs, firstGoal }: { today: string; first: string; goals: Goal[]; logs: DailyLog[]; firstGoal: boolean }) {
+function HabitStatistics({ today, first, goals, logs, firstGoal, desktop }: { today: string; first: string; goals: Goal[]; logs: DailyLog[]; firstGoal: boolean; desktop: boolean }) {
   const c = useColors();
   const [goalId, setGoalId] = useState<string>();
   const [comparison, setComparison] = useState<string[]>([]);
@@ -216,24 +237,28 @@ function HabitStatistics({ today, first, goals, logs, firstGoal }: { today: stri
     {firstGoal ? <Achievements entries={[{ title: 'Первая цель', detail: 'Выполнена полная норма цели', earned: true }]} /> : null}
   </>;
 
+  const goalSelector = (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: 'row', gap: spacing.sm }}>
+      {[{ id: undefined, title: 'Все цели', emoji: '◉' }, ...habits].map((goal) => {
+        const active = goal.id === focus?.id;
+        return <Pressable key={goal.id ?? 'all'} onPress={() => { setGoalId(goal.id); setComparison([]); }}
+          accessibilityRole="button" accessibilityState={{ selected: active }}
+          style={{ width: 104, minHeight: 76, padding: spacing.sm, alignItems: 'center', justifyContent: 'center',
+            gap: spacing.xs, borderRadius: radius.md, borderWidth: 1, borderColor: active ? c.accent : c.border,
+            backgroundColor: active ? c.accentSoft : c.surface }}>
+          <Text variant="heading">{goal.emoji || '🎯'}</Text>
+          <Text variant="caption" numberOfLines={2} style={{ textAlign: 'center' }}>{goal.title}</Text>
+        </Pressable>;
+      })}
+    </ScrollView>
+  );
+
   return (
     <>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: 'row', gap: spacing.sm }}>
-        {[{ id: undefined, title: 'Все цели', emoji: '◉' }, ...habits].map((goal) => {
-          const active = goal.id === focus?.id;
-          return <Pressable key={goal.id ?? 'all'} onPress={() => { setGoalId(goal.id); setComparison([]); }}
-            accessibilityRole="button" accessibilityState={{ selected: active }}
-            style={{ width: 104, minHeight: 76, padding: spacing.sm, alignItems: 'center', justifyContent: 'center',
-              gap: spacing.xs, borderRadius: radius.md, borderWidth: 1, borderColor: active ? c.accent : c.border,
-              backgroundColor: active ? c.accentSoft : c.surface }}>
-            <Text variant="heading">{goal.emoji || '🎯'}</Text>
-            <Text variant="caption" numberOfLines={2} style={{ textAlign: 'center' }}>{goal.title}</Text>
-          </Pressable>;
-        })}
-      </ScrollView>
+      {!desktop ? goalSelector : null}
 
       <Card style={{ gap: spacing.sm }}>
-        <Text variant="heading">Выполнение</Text>
+        {!desktop ? <Text variant="heading">Выполнение</Text> : null}
         <Text variant="title">{summary.total ? pct(summary.progress) : '—'}</Text>
         <ProgressBar progress={summary.progress} />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }}>
@@ -246,6 +271,7 @@ function HabitStatistics({ today, first, goals, logs, firstGoal }: { today: stri
         </View>
         {streak ? <Text variant="label">Серия · {streak.current} · Рекорд · {streak.best}</Text> : null}
       </Card>
+      {desktop ? goalSelector : null}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm }}>
         <Text variant="heading" style={{ flex: 1 }}>Неделя · {shortDate(startOfWeek(week))}–{shortDate(endOfWeek(week))}</Text>

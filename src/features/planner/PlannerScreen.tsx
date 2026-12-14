@@ -34,9 +34,6 @@ function DesktopPlanner() {
     <CalendarScaffold
       cal={cal}
       desktop
-      rings={tasks.rings}
-      goalRings={goals.rings}
-      emptyRings={tasks.emptyRings}
       daysWithProgress={new Set([...tasks.daysWithProgress, ...goals.daysWithProgress])}
       restDays={tasks.restDays}
       navigationDisabled={tasks.navigationDisabled || goals.navigationDisabled}
@@ -48,8 +45,8 @@ function DesktopPlanner() {
       onDismissError={tasks.saveError ? tasks.onDismissError : goals.onDismissError}
     >
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xl }}>
-        <View style={{ flex: 3, minWidth: 0, gap: spacing.md }}>{tasks.content}</View>
-        <View style={{ flex: 2, minWidth: 0, gap: spacing.md }}>{goals.content}</View>
+        <View style={{ flex: 1, minWidth: 0, gap: spacing.md }}>{tasks.content}</View>
+        <View style={{ flex: 1, minWidth: 0, gap: spacing.md }}>{goals.content}</View>
       </View>
     </CalendarScaffold>
   );

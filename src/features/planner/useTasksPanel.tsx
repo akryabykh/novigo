@@ -21,7 +21,7 @@ import { copyTaskIntoPeriod, createTaskInPeriod, isTaskDone, openTaskCounts } fr
 import { TaskRow } from '../goals/TaskRow';
 import { filterTasksByTag, TASK_TAGS } from '../goals/task-tags';
 import { useMoveTask, useSaveGoals, useSetRestDay, useWorkspace, type GoalUpdate } from '../queries';
-import { Button, Card, EmptyState, PlusIcon, Skeleton, Text } from '../../ui/components';
+import { Button, Card, EmptyState, PlusIcon, ProgressBar, Skeleton, Text } from '../../ui/components';
 import { confirmAction } from '../../ui/confirm';
 import { radius, spacing, timeframeColor, timeframeLabel } from '../../ui/theme';
 import { useColors } from '../../ui/theme-provider';
@@ -71,6 +71,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   }, [logs, taskIds]);
 
   const selectedTasks = goalsForScope(tasks, scope, refDate);
+  const completed = desktop ? selectedTasks.filter((task) => isTaskDone(task, logs, refDate)).length : 0;
   const isRestDay = scope === 'day' && selectedTasks.length === 0 && (ws?.restDays ?? []).includes(refDate);
   // done tasks sink to the bottom
   const orderedTasks = filterTasksByTag(selectedTasks, tagFilter).sort((a, b) => {
@@ -168,6 +169,16 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
               </Pressable>
             ) : null}
           </View>
+
+          {desktop ? (
+            <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'center' }}>
+              <Text variant="caption" tone="muted">Выполнено {completed} из {selectedTasks.length}</Text>
+              <View style={{ flex: 1 }}>
+                <ProgressBar progress={selectedTasks.length ? completed / selectedTasks.length : 0}
+                  height={5} color={timeframeColor[scope]} />
+              </View>
+            </View>
+          ) : null}
 
           {hasAnyTasks && !isRestDay ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
