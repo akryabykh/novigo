@@ -120,26 +120,26 @@ describe('editor safety', () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ creates: [expect.objectContaining({ tag: 'home' })] }));
     await act(async () => { tree.unmount(); });
   });
-  test('quick task saves from its title alone and details can select a different period', async () => {
-    const onSaved = jest.fn();
-    const props = { uid: 'qa', tasks: [], today: '2026-10-09', date: '2026-10-09', scope: 'day' as const,
-      onClose: jest.fn(), onSaved };
+  test('quick task uses the selected week and requires an explicit tag choice', async () => {
+    mockSaveQuickTask.mockClear();
+    const props = { uid: 'qa', tasks: [], today: '2026-10-09', date: '2026-10-14', scope: 'week' as const,
+      onClose: jest.fn(), onSaved: jest.fn() };
     let tree: any;
     await act(async () => { tree = create(<QuickTask {...props} />); });
-    expect(tree.root.findAllByType('Input')).toHaveLength(1);
+    const add = () => tree.root.findAllByType('Button').find((button: any) => button.props.title === 'Добавить задачу');
+    const tags = tree.root.findAllByType('Pressable').filter((node: any) => node.props.accessibilityRole === 'radio');
+    expect(tags).toHaveLength(4);
+    expect(tags.every((node: any) => !node.props.accessibilityState.checked)).toBe(true);
     await act(async () => { tree.root.findByType('Input').props.onChangeText('  Позвонить  '); });
+    expect(add().props.disabled).toBe(true);
     await act(async () => { tree.root.findByType('Input').props.onSubmitEditing(); });
+    expect(mockSaveQuickTask).not.toHaveBeenCalled();
+    const noTag = tags.find((node: any) => node.findByType('Text').props.children === 'Без тега');
+    await act(async () => { noTag.props.onPress(); });
+    expect(add().props.disabled).toBe(false);
+    await act(async () => { add().props.onPress(); });
     expect(mockSaveQuickTask).toHaveBeenLastCalledWith(expect.objectContaining({ creates: [
-      expect.objectContaining({ title: 'Позвонить', timeframe: 'day', startDate: '2026-10-09', endDate: '2026-10-09' }),
-    ] }), expect.anything());
-    const details = tree.root.findAllByType('Button').find((b: any) => b.props.title === 'Период и тег');
-    await act(async () => { details.props.onPress(); });
-    await act(async () => { tree.root.findByType('SegmentedControl').props.onChange('week'); });
-    await act(async () => { tree.root.findAllByType('Input')[1].props.onChangeText('2026-10-14'); });
-    const options = tree.root.findAllByType('Button').find((b: any) => b.props.title === 'Добавить задачу');
-    await act(async () => { options.props.onPress(); });
-    expect(mockSaveQuickTask).toHaveBeenLastCalledWith(expect.objectContaining({ creates: [
-      expect.objectContaining({ title: 'Позвонить', timeframe: 'week', startDate: '2026-10-12', endDate: '2026-10-18' }),
+      expect.objectContaining({ title: 'Позвонить', timeframe: 'week', startDate: '2026-10-12', endDate: '2026-10-18', tag: null }),
     ] }), expect.anything());
     await act(async () => { tree.unmount(); });
   });

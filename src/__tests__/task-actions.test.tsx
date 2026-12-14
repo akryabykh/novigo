@@ -5,7 +5,7 @@ import { TaskActions } from '../features/goals/TaskActions';
 import { Button } from '../ui/components';
 import { mkGoal } from './fixtures';
 
-test('month task menu offers edit, delete, next period, day and week with a picked date', async () => {
+test('a monthly task can only move to a later month', async () => {
   const task = mkGoal({ kind: 'task', timeframe: 'month', startDate: '2026-10-01', endDate: '2026-10-31' });
   const onMove = jest.fn();
   let tree!: ReturnType<typeof create>;
@@ -20,16 +20,11 @@ test('month task menu offers edit, delete, next period, day and week with a pick
   await press('Перенести задачу');
   const titles = tree.root.findAllByType(Button).map((node) => node.props.title);
   expect(titles).toContain('Перенести на следующий период');
-  expect(titles).toContain('Перенести на день');
-  expect(titles).toContain('Перенести на неделю');
-  expect(titles).not.toContain('Перенести на месяц');
-  await press('Перенести на день');
-  await act(async () => {
-    tree.root.findAll((node) => String(node.type) === 'Pressable' && node.props.accessibilityLabel === 'Выбрать 2026-10-04')[0].props.onPress();
-  });
-  await press('Перенести · 2026-10-04');
-  expect(onMove).toHaveBeenCalledWith({ taskId: task.id, from: 'month', to: 'day',
-    startDate: '2026-10-04', endDate: '2026-10-04' });
+  expect(titles).not.toContain('Перенести на день');
+  expect(titles).not.toContain('Перенести на неделю');
+  await press('Перенести на следующий период');
+  expect(onMove).toHaveBeenCalledWith({ taskId: task.id, from: 'month', to: 'month',
+    startDate: '2026-11-01', endDate: '2026-11-30' });
   await act(async () => { tree.unmount(); });
 });
 
@@ -39,9 +34,10 @@ test('closed period offers only copy and delete without changing the original ta
   let tree!: ReturnType<typeof create>;
   await act(async () => { tree = create(<TaskActions task={task} refDate="2026-09-28" locked
     saving={false} error={null} onClose={jest.fn()} onEdit={jest.fn()} onDelete={jest.fn()}
-    onMove={jest.fn()} onCopy={onCopy} />); });
+    onMove={jest.fn()} onCopy={onCopy} onCopyTomorrow={jest.fn()} />); });
   const titles = tree.root.findAllByType(Button).map((node) => node.props.title);
   expect(titles).toContain('Скопировать на новый период');
+  expect(titles).not.toContain('Скопировать на завтра');
   expect(titles).toContain('Удалить задачу');
   expect(titles).not.toContain('Редактировать задачу');
   expect(titles).not.toContain('Перенести задачу');

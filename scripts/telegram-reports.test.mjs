@@ -7,7 +7,7 @@ import { computeRings } from '../src/core/logic/index.ts';
 
 const today = '2029-01-01';
 const previous = '2028-12-31';
-const reportTime = new Date('2029-01-01T01:00:00Z');
+const reportTime = new Date('2029-01-01T00:00:00Z');
 const ownerId = '10000000-0000-4000-8000-000000000001';
 const hookKey = 'a'.repeat(64);
 const hookHash = createHash('sha256').update(hookKey).digest('hex');
@@ -18,7 +18,7 @@ const startMessage = (name, id, type = 'private') => ({
 
 test('local midnight and calendar closure determine the three reports', () => {
   assert.deepEqual(localTime(new Date('2028-12-31T17:00:00Z')), { date: today, hour: 0 });
-  assert.deepEqual(localTime(reportTime), { date: today, hour: 8 });
+  assert.deepEqual(localTime(reportTime), { date: today, hour: 7 });
   assert.deepEqual(dueReports(today), [
     { kind: 'day', start: previous, end: previous },
     { kind: 'week', start: '2028-12-25', end: previous },
@@ -43,6 +43,26 @@ test('the summary uses calendar-period tasks and the Novigo goal ring', () => {
   assert.match(text, /Дневные задачи · 1 из 1 \(100%\)/);
   assert.match(text, /Задачи недели · 0 из 1 \(0%\)/);
   assert.ok(text.includes(`Прогресс целей · ${Math.round(computeRings([goals.at(-1)], logs, previous).week * 100)}%`));
+});
+
+test('weekly reports list weekly tasks and goal progress only', () => {
+  const weekly = { timeframe: 'week', startDate: '2028-12-25', endDate: previous, weight: 100 };
+  const items = [
+    { ...weekly, id: 'done', kind: 'task', title: 'Готовая задача', target: 1 },
+    { ...weekly, id: 'todo', kind: 'task', title: 'Открытая задача', target: 1 },
+    { ...weekly, id: 'goal', kind: 'goal', title: 'Тренировки', target: 3 },
+    { ...weekly, id: 'daily', timeframe: 'day', kind: 'goal', title: 'Дневная цель', target: 1 },
+  ];
+  const text = reportText(dueReports(today)[1], items, [
+    { goalId: 'done', date: previous, value: 1 },
+    { goalId: 'goal', date: '2028-12-26', value: 2 },
+  ]);
+  assert.match(text, /Задачи за неделю/);
+  assert.match(text, /Цели за неделю/);
+  assert.match(text, /✅ Готовая задача/);
+  assert.match(text, /❌ Открытая задача/);
+  assert.match(text, /❌ Тренировки · 2\/3/);
+  assert.doesNotMatch(text, /Дневная цель/);
 });
 
 test('pairing accepts Start only from the expected private chat', () => {
@@ -110,7 +130,7 @@ test('an unauthorized, unpaired, or out-of-schedule run sends nothing', async ()
   assert.equal((await app(runRequest('send', 'invalid'))).status, 401);
   assert.equal((await app(runRequest('send', 'b'.repeat(64)))).status, 401);
   assert.deepEqual(await (await app(runRequest('send'))).json(), { status: 'waiting for Start' });
-  const earlier = handler(environment, request, () => new Date('2029-01-01T00:59:00Z'));
+  const earlier = handler(environment, request, () => new Date('2028-12-31T23:59:00Z'));
   assert.deepEqual(await (await earlier(runRequest('scheduled'))).json(), { status: 'outside schedule' });
   assert.equal(sent.length, 0);
 });

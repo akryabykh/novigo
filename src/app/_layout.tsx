@@ -21,6 +21,7 @@ import { initialRecoveryLink } from '../core/data/supabase';
 import { queryClient } from '../core/query';
 import { AuthProvider, useAuth } from '../features/auth/auth-provider';
 import { useProfile, useWorkspace } from '../features/queries';
+import { useWorkspaceRealtime } from '../features/realtime/useWorkspaceRealtime';
 import { OfflineStatus } from '../features/offline/OfflineStatus';
 import { EmptyState } from '../ui/components';
 import { SetupNotice } from '../ui/SetupNotice';
@@ -43,6 +44,7 @@ function RootGate() {
   const uid = inRecovery ? undefined : session?.user?.id;
   const { data: profile, isLoading: profileLoading, isError: profileError, refetch: refetchProfile } = useProfile(uid);
   const { isLoading: workspaceLoading } = useWorkspace(profile ? uid : undefined);
+  useWorkspaceRealtime(profile ? uid : undefined);
   const isNameStep = segments.includes('complete-profile') || segments.includes('register');
 
   useEffect(() => {

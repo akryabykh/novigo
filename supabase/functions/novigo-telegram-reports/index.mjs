@@ -161,7 +161,7 @@ export function handler(env, request = fetch, now = () => new Date()) {
         return Response.json({ error: 'mode' }, { status: 400 });
       }
       const { date, hour } = localTime(now());
-      if (mode === 'scheduled' && (hour < 8 || hour >= 11)) {
+      if (mode === 'scheduled' && (hour < 7 || hour >= 10)) {
         return Response.json({ status: 'outside schedule' });
       }
       const chatId = await privateChat(ownerId, username);

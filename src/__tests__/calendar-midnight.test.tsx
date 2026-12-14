@@ -89,3 +89,15 @@ test('selecting the current week from yesterday keeps the selected past day', as
   await act(async () => { calendar.setScope('week'); });
   expect(calendar.refDate).toBe('2026-10-08');
 });
+
+test.each([1, -1] as const)('returning to the current week with arrow %i selects today', async (direction) => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 9, 5, 12));
+  await act(async () => { tree = create(<Harness />); });
+  await act(async () => {
+    calendar.setScope('week');
+    calendar.setRefDate(direction === 1 ? '2026-10-04' : '2026-10-18');
+  });
+  await act(async () => { calendar.stepPeriod(direction); });
+  expect(calendar.scope).toBe('week');
+  expect(calendar.refDate).toBe('2026-10-05');
+});

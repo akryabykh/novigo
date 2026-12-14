@@ -6,7 +6,7 @@ import { qk } from '../core/query';
 import { addDays, todayISO } from '../core/logic';
 import { listGoalsByUser, listLogsByGoals, supabase } from '../core/data';
 import { mkGoal } from './fixtures';
-import { applyOperation, loadOfflineWorkspace, queueHorizon, queueRestDay, queueTaskMove, resolveOfflineConflict, synchronize } from '../features/offline/sync';
+import { applyOperation, loadOfflineWorkspace, queueHorizon, queueLogs, queueRestDay, queueTaskMove, resolveOfflineConflict, synchronize } from '../features/offline/sync';
 import { readOffline } from '../features/offline/store';
 
 jest.mock('../core/data', () => ({
@@ -30,6 +30,37 @@ describe('phone offline queue', () => {
     jest.mocked(listGoalsByUser).mockReset();
     jest.mocked(listLogsByGoals).mockReset();
   });
+  test('offline task and goal marks survive a reload and synchronize on reconnect', async () => {
+    const markUid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const date = todayISO();
+    const task = mkGoal({ id: 'task', userId: markUid, kind: 'task', timeframe: 'day' });
+    const goal = mkGoal({ id: 'goal', userId: markUid, kind: 'goal', timeframe: 'day' });
+    const goals = [task, goal];
+    const logs = [{ goalId: task.id, date, value: 1 }, { goalId: goal.id, date, value: 2 }];
+    const changes = logs.map((log) => ({ ...log, expectedValue: 0 }));
+    const qc = new QueryClient();
+    qc.setQueryData(qk.workspace(markUid), { goals, logs: [] });
+
+    await queueLogs(markUid, changes, qc);
+    qc.clear();
+    expect((await loadOfflineWorkspace(markUid, qc)).logs).toEqual(logs);
+    expect(supabase.rpc).not.toHaveBeenCalled();
+
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+    jest.mocked(supabase.rpc).mockResolvedValue({ data: null, error: null } as never);
+    jest.mocked(listGoalsByUser).mockResolvedValue(goals);
+    jest.mocked(listLogsByGoals).mockResolvedValue(logs);
+    jest.mocked(supabase.from).mockReturnValue({ select: () => ({ eq: async () => ({
+      data: [], error: null,
+    }) }) } as never);
+
+    expect((await loadOfflineWorkspace(markUid, qc)).logs).toEqual(logs);
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
+    expect(supabase.rpc).toHaveBeenCalledWith('apply_offline_logs', expect.objectContaining({ p_changes: changes }));
+    expect((await readOffline(markUid)).operations).toEqual([]);
+    qc.clear();
+  });
+
   test('a rest day is visible offline and synchronizes before period finalization', async () => {
     const restUid = '88888888-8888-4888-8888-888888888888';
     const day = addDays(todayISO(), 3);

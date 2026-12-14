@@ -32,12 +32,13 @@ export function reportText(report, goals, logs) {
   const horizons = TIMEFRAMES.slice(0, TIMEFRAMES.indexOf(kind) + 1);
   const lines = [heading(report), ''];
   const tasks = goals.filter((goal) => goal.kind === 'task');
+  const tasksFor = (timeframe) => tasks.filter((task) => {
+    if (task.timeframe !== timeframe) return false;
+    const period = periodRange(timeframe, task.startDate);
+    return period.end >= start && period.end <= end;
+  });
   for (const timeframe of horizons) {
-    const scoped = tasks.filter((task) => {
-      if (task.timeframe !== timeframe) return false;
-      const period = periodRange(timeframe, task.startDate);
-      return period.end >= start && period.end <= end;
-    });
+    const scoped = tasksFor(timeframe);
     if (scoped.length) {
       const done = scoped.filter((task) => goalCurrent(task, logs, task.startDate) >= task.target).length;
       lines.push(`${taskLabels[timeframe]} · ${done} из ${scoped.length} (${Math.round(done * 100 / scoped.length)}%)`);
@@ -55,11 +56,14 @@ export function reportText(report, goals, logs) {
   } else {
     lines.push('Цели · ничего не запланировано');
   }
-  if (kind === 'day') {
-    const dailyTasks = tasks.filter((task) => task.timeframe === 'day' && task.startDate === end);
-    const dailyGoals = personalGoals.filter((goal) => goal.timeframe === 'day' &&
-      isActiveOn(goal, end) && isHabitScheduledOn(goal, end));
-    for (const [label, items] of [['Задачи за день', dailyTasks], ['Цели за день', dailyGoals]]) {
+  if (kind === 'day' || kind === 'week') {
+    const goalsForPeriod = personalGoals.filter((goal) => goal.timeframe === kind &&
+      (kind === 'day' ? isActiveOn(goal, end) && isHabitScheduledOn(goal, end) : overlaps(goal, start, end)));
+    const periodLabel = kind === 'day' ? 'день' : 'неделю';
+    for (const [label, items] of [
+      [`Задачи за ${periodLabel}`, tasksFor(kind)],
+      [`Цели за ${periodLabel}`, goalsForPeriod],
+    ]) {
       if (!items.length) continue;
       lines.push('', label);
       for (const item of items.map((goal) => ({ goal, value: goalCurrent(goal, logs, end) }))
