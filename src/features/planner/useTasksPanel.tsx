@@ -51,6 +51,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   const [editing, setEditing] = useState(false);
   const [actionAnchor, setActionAnchor] = useState<TaskActionAnchor>();
   const [selectedTask, setSelectedTask] = useState<Goal | null>(null);
+  const [filterHeight, setFilterHeight] = useState(0);
   const [tagFilter, setTagFilter] = useState<TaskTag | null | 'all'>('all');
 
   const logs = useMemo(() => ws?.logs ?? [], [ws]);
@@ -181,7 +182,8 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
           ) : null}
 
           {hasAnyTasks && !isRestDay ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}
+              onLayout={desktop ? ({ nativeEvent }) => setFilterHeight(nativeEvent.layout.height) : undefined}>
               {[{ value: 'all' as const, label: 'Все' }, ...TASK_TAGS, { value: null, label: 'Без тега' }].map((option) => {
                 const active = tagFilter === option.value;
                 return <Pressable key={option.label} accessibilityRole="button" accessibilityState={{ selected: active }}
@@ -262,6 +264,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
     </>
   );
   return {
+    goalListOffset: desktop && orderedTasks.length > 0 && filterHeight > 0 ? filterHeight + spacing.md : 0,
     content, rings, daysWithProgress, isError, refetch, isRefetching,
     navigationDisabled: editing || !!selectedTask || saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending || restDay.isPending,
     onSelectScope: (period: typeof scope) => { cal.setScope(period); setEditing(false); },

@@ -30,7 +30,7 @@ function redistribute(siblings: Goal[], freed: number): GoalUpdate[] {
   return siblings.map((s, i) => ({ id: s.id, title: s.title, target: s.target, weight: weights[i], endDate: s.endDate }));
 }
 
-export function useGoalsPanel(cal: Calendar, desktop = false) {
+export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
   const c = useColors();
   const { user } = useAuth();
   const uid = user?.id;
@@ -212,7 +212,7 @@ export function useGoalsPanel(cal: Calendar, desktop = false) {
               onCta={desktop ? undefined : () => openAdd()}
             />
           ) : (
-            <View style={{ gap: spacing.md }}>
+            <View style={{ gap: spacing.md, marginTop: desktop && orderedGoals.length ? listOffset : undefined }}>
               {orderedGoals.map((g) => (
                 <GoalRow
                   key={g.id}

@@ -102,14 +102,14 @@ export function CalendarScaffold({
             />
           ) : (
             <>
-              <View style={desktop ? { width: '100%', maxWidth: CALENDAR_WIDTH, alignSelf: 'center' } : undefined}>
-              <DayWheel key={wheelReset} refDate={refDate} today={today} onSelect={setRefDate}
-                daysWithProgress={daysWithProgress} restDays={restDays} disabled={navigationDisabled} />
+              <View>
+                <DayWheel key={wheelReset} refDate={refDate} today={today} onSelect={setRefDate}
+                  daysWithProgress={daysWithProgress} restDays={restDays} disabled={navigationDisabled} />
               </View>
               <View {...swipe.panHandlers} style={{ gap: spacing.lg, flexGrow: 1 }}>
 
               {/* period navigator */}
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', ...(desktop ? { width: '100%', maxWidth: CALENDAR_WIDTH, alignSelf: 'center' } : {}) }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <NavArrow disabled={navigationDisabled} label="‹" description="Предыдущий период" onPress={() => stepPeriod(-1)} />
                 <Text variant="heading" style={{ textAlign: 'center', flex: 1, paddingHorizontal: spacing.xs }}>{periodTitle(scope, refDate, today)}</Text>
                 <NavArrow disabled={navigationDisabled} label="›" description="Следующий период" onPress={() => stepPeriod(1)} />
