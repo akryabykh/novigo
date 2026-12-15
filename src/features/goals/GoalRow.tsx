@@ -9,6 +9,7 @@ import { BottomSheet } from '../../ui/components/BottomSheet';
 import { radius, spacing, timeframeColor, timeframeSoft, timeframeSoftDark } from '../../ui/theme';
 import { useColors, useTheme } from '../../ui/theme-provider';
 import { WEEKDAYS_SHORT } from '../calendar/format';
+import { plannerCardHeight } from './planner-card-size';
 import { parseDecimal } from './editor-validation';
 
 function scheduleLabel(goal: Goal): string {
@@ -22,7 +23,7 @@ function scheduleLabel(goal: Goal): string {
 const formatProgress = (value: number) => value.toLocaleString('ru-RU', { maximumFractionDigits: 6 });
 const round = (value: number) => Number(value.toPrecision(15));
 
-export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, onStop, busy, readOnly }: {
+export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, onStop, busy, readOnly, desktop = false }: {
   goal: Goal;
   logs: DailyLog[];
   date: string;
@@ -32,6 +33,7 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
   onFinish?: () => void;
   onStop?: () => void;
   busy?: boolean;
+  desktop?: boolean;
   readOnly?: boolean;
 }) {
   const c = useColors();
@@ -67,18 +69,18 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
 
   return (
     <>
-      <Card padded={false} style={{ overflow: 'hidden' }}>
+      <Card padded={false} style={{ overflow: 'hidden', height: desktop ? plannerCardHeight.compact : plannerCardHeight.regular }}>
         <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0,
           width: `${progress * 100}%`, backgroundColor: tint }} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingRight: spacing.lg }}>
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingRight: spacing.lg }}>
           <Pressable accessibilityRole="button" accessibilityLabel={`Настройки цели: ${goal.title}`}
             accessibilityHint={amount} onPress={() => setDraft(String(logged).replace('.', ','))}
-            style={{ flex: 1, minHeight: 66, paddingLeft: spacing.lg, paddingVertical: spacing.md,
+            style={{ flex: 1, alignSelf: 'stretch', paddingLeft: spacing.lg,
               flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
             <Text style={{ fontSize: 21 }}>{goal.emoji || '🎯'}</Text>
             <View style={{ flex: 1, gap: 3 }}>
-              <Text variant="label" numberOfLines={2}>{goal.title}</Text>
-              <Text variant="caption" tone="muted">{scheduleLabel(goal)} · {amount}</Text>
+              <Text variant="label" numberOfLines={2} maxFontSizeMultiplier={1.2}>{goal.title}</Text>
+              <Text variant="caption" tone="muted" numberOfLines={1} maxFontSizeMultiplier={1.2}>{scheduleLabel(goal)} · {amount}</Text>
             </View>
           </Pressable>
           {done && onFinish ? (

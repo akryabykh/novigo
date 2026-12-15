@@ -26,7 +26,7 @@ export function QuickTask({ uid, tasks, today, date, scope, onClose, onSaved, de
   const [priority, setPriority] = useState<TaskPriority | null>(null);
   const [tag, setTag] = useState<TaskTag | null>();
   const mutation = useSaveGoals(uid, 'task', scope, date);
-  const canSave = Boolean(title.trim()) && tag !== undefined && periodRange(scope, date).end >= today;
+  const canSave = Boolean(title.trim()) && tag !== undefined && priority !== null && periodRange(scope, date).end >= today;
 
   const save = () => {
     if (mutation.isPending || !canSave || tag === undefined) return;
