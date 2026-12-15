@@ -20,6 +20,7 @@ export const TIMEFRAMES: Timeframe[] = ['day', 'week', 'month'];
 export type GoalKind = 'goal' | 'task';
 export type GoalMode = 'repeat' | 'cumulative';
 export type GoalCloseReason = 'completed' | 'stopped';
+export type TaskPriority = 'high' | 'medium' | 'low';
 export type TaskTag = 'work' | 'rest' | 'home';
 
 export const WEEK_DAYS = 7;
@@ -42,6 +43,8 @@ export interface Goal {
   weight: number; // вес внутри своего горизонта, 0..100
   startDate: string; // 'YYYY-MM-DD' — действует с этой даты (не задним числом)
   endDate: string | null; // 'YYYY-MM-DD' включительно, либо null = навсегда
+  priority?: TaskPriority | null;
+  sortOrder?: number | null;
   tag?: TaskTag | null; // только для задач; не более одного тега
   weekdayMask?: number | null; // дневные привычки, биты Пн–Вс; null = каждый день
   unit?: string | null;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import type { Goal, TaskTag, Timeframe } from '../../core/domain';
+import type { Goal, TaskPriority, TaskTag, Timeframe } from '../../core/domain';
 import { periodRange } from '../../core/logic';
 import { Button, Card, Input, Text } from '../../ui/components';
 import { BottomSheet } from '../../ui/components/BottomSheet';
@@ -9,6 +9,7 @@ import { spacing } from '../../ui/theme';
 import { periodTitle } from '../calendar/format';
 import { useSaveGoals } from '../queries';
 import { createTaskInPeriod } from './task-row-logic';
+import { TaskPriorityPicker } from './TaskPriorityPicker';
 import { TaskTagPicker } from './TaskTagPicker';
 
 export function QuickTask({ uid, tasks, today, date, scope, onClose, onSaved, desktop = false }: {
@@ -22,13 +23,14 @@ export function QuickTask({ uid, tasks, today, date, scope, onClose, onSaved, de
   onSaved: (period: Timeframe, date: string) => void;
 }) {
   const [title, setTitle] = useState('');
+  const [priority, setPriority] = useState<TaskPriority | null>(null);
   const [tag, setTag] = useState<TaskTag | null>();
   const mutation = useSaveGoals(uid, 'task', scope, date);
   const canSave = Boolean(title.trim()) && tag !== undefined && periodRange(scope, date).end >= today;
 
   const save = () => {
     if (mutation.isPending || !canSave || tag === undefined) return;
-    mutation.mutate(createTaskInPeriod(title.trim(), tag, tasks, scope, date), {
+    mutation.mutate(createTaskInPeriod(title.trim(), tag, tasks, scope, date, priority), {
       onSuccess: () => onSaved(scope, date),
     });
   };
@@ -39,6 +41,7 @@ export function QuickTask({ uid, tasks, today, date, scope, onClose, onSaved, de
         onChangeText={setTitle} onSubmitEditing={save} editable={!mutation.isPending} />
       <Text variant="caption" tone="muted">{periodTitle(scope, date, today)}</Text>
       <TaskTagPicker value={tag} onChange={setTag} disabled={mutation.isPending} required />
+      <TaskPriorityPicker value={priority} onChange={setPriority} disabled={mutation.isPending} />
       {mutation.isError ? (
         <Text variant="caption" tone="danger">{mutation.error?.message || 'Не удалось сохранить задачу'}</Text>
       ) : null}

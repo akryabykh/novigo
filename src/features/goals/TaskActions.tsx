@@ -1,28 +1,31 @@
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 
-import type { Goal, TaskTag } from '../../core/domain';
+import type { Goal, TaskPriority, TaskTag } from '../../core/domain';
 import { Button, Input, Text } from '../../ui/components';
 import { radius, spacing } from '../../ui/theme';
 import { useColors } from '../../ui/theme-provider';
 import { nextTaskPeriod } from './task-move';
 import type { TaskMoveInput } from '../offline/sync';
+import { TaskPriorityPicker } from './TaskPriorityPicker';
 import { TaskTagPicker } from './TaskTagPicker';
 
 export type TaskActionAnchor = { right: number; top: number; bottom: number };
 
-export function TaskActions({ task, refDate, locked = false, saving, error, onClose, onEdit, onDelete, onMove, onCopy, onCopyTomorrow, desktop = false, anchor }: {
+export function TaskActions({ task, refDate, locked = false, saving, error, onClose, onEdit, onDelete, onMove, onCopy, onCopyTomorrow, onMoveUp, onMoveDown, desktop = false, anchor }: {
   task: Goal;
   refDate: string;
   locked?: boolean;
   saving: boolean;
   error: string | null;
   onClose: () => void;
-  onEdit: (title: string, tag: TaskTag | null) => void;
+  onEdit: (title: string, tag: TaskTag | null, priority: TaskPriority | null) => void;
   onDelete: () => void;
   onMove: (input: TaskMoveInput) => void;
   onCopy?: () => void;
   onCopyTomorrow?: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
   desktop?: boolean;
   anchor?: TaskActionAnchor;
 }) {
@@ -30,6 +33,7 @@ export function TaskActions({ task, refDate, locked = false, saving, error, onCl
   const [mode, setMode] = useState<'menu' | 'edit' | 'move' | 'delete'>('menu');
   const { width, height } = useWindowDimensions();
   const [title, setTitle] = useState(task.title);
+  const [priority, setPriority] = useState<TaskPriority | null>(task.priority ?? null);
   const [tag, setTag] = useState<TaskTag | null>(task.tag ?? null);
   const [localError, setLocalError] = useState<string | null>(null);
   const anchored = desktop && mode === 'menu' && anchor && anchor.top >= 0 && anchor.bottom <= height ? anchor : undefined;
@@ -41,7 +45,7 @@ export function TaskActions({ task, refDate, locked = false, saving, error, onCl
   const saveTitle = () => {
     if (locked) return;
     if (!title.trim()) { setLocalError('Название задачи не может быть пустым'); return; }
-    onEdit(title.trim(), tag);
+    onEdit(title.trim(), tag, priority);
   };
   return (
     <Modal visible transparent animationType="fade" onRequestClose={saving ? undefined : onClose}>
@@ -75,6 +79,8 @@ export function TaskActions({ task, refDate, locked = false, saving, error, onCl
                   <Button style={buttonStyle} title="Перенести задачу" variant="secondary" onPress={() => setMode('move')} disabled={saving} />
                 </>
               )}
+              {onMoveUp ? <Button style={buttonStyle} title="Выше" variant="secondary" onPress={onMoveUp} disabled={saving} /> : null}
+              {onMoveDown ? <Button style={buttonStyle} title="Ниже" variant="secondary" onPress={onMoveDown} disabled={saving} /> : null}
               {task.timeframe === 'day' && onCopyTomorrow ? <Button style={buttonStyle} title="Скопировать на завтра" variant="secondary"
                 onPress={onCopyTomorrow} disabled={saving} /> : null}
               <Button style={buttonStyle} title="Удалить задачу" variant="danger" onPress={desktop ? () => setMode('delete') : onDelete} disabled={saving} />
@@ -85,6 +91,7 @@ export function TaskActions({ task, refDate, locked = false, saving, error, onCl
             <>
               <Input label="Название задачи" value={title} onChangeText={(v) => { setTitle(v); setLocalError(null); }} editable={!saving} />
               <TaskTagPicker value={tag} onChange={setTag} disabled={saving} />
+              <TaskPriorityPicker value={priority} onChange={setPriority} disabled={saving} />
               <Button style={buttonStyle} title="Сохранить" onPress={saveTitle} loading={saving} />
               <Button style={buttonStyle} title="Назад" variant="secondary" onPress={() => setMode('menu')} disabled={saving} />
             </>

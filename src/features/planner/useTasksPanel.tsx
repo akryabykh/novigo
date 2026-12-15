@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import type { Goal, TaskTag, Timeframe } from '../../core/domain';
+import type { Goal, TaskPriority, TaskTag, Timeframe } from '../../core/domain';
 import {
   addDays,
   canLogOn,
@@ -18,6 +18,7 @@ import { useOptimisticLog } from '../calendar/useOptimisticLog';
 import { QuickTask } from '../goals/QuickTask';
 import { TaskActions, type TaskActionAnchor } from '../goals/TaskActions';
 import { copyTaskIntoPeriod, createTaskInPeriod, isTaskDone, openTaskCounts } from '../goals/task-row-logic';
+import { TaskDragHandle } from '../goals/TaskDragHandle';
 import { TaskRow } from '../goals/TaskRow';
 import { filterTasksByTag, TASK_TAGS } from '../goals/task-tags';
 import { useMoveTask, useSaveGoals, useSetRestDay, useWorkspace, type GoalUpdate } from '../queries';
@@ -25,6 +26,8 @@ import { Button, Card, EmptyState, PlusIcon, ProgressBar, Skeleton, Text } from 
 import { confirmAction } from '../../ui/confirm';
 import { radius, spacing, timeframeColor, timeframeLabel } from '../../ui/theme';
 import { useColors } from '../../ui/theme-provider';
+
+const priorityRank = { high: 0, medium: 1, low: 2 } satisfies Record<TaskPriority, number>;
 
 // Tasks keep equal weights; on delete re-split evenly among the remaining ones of
 // the SAME active period (item 7) — never touches tasks of another period.
@@ -52,6 +55,9 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   const [actionAnchor, setActionAnchor] = useState<TaskActionAnchor>();
   const [selectedTask, setSelectedTask] = useState<Goal | null>(null);
   const [filterHeight, setFilterHeight] = useState(0);
+  const rowCenters = useRef(new Map<string, number>());
+  const [drag, setDrag] = useState<{ id: string; offset: number }>();
+  const [sortByPriority, setSortByPriority] = useState(false);
   const [tagFilter, setTagFilter] = useState<TaskTag | null | 'all'>('all');
 
   const logs = useMemo(() => ws?.logs ?? [], [ws]);
@@ -78,9 +84,38 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   const orderedTasks = filterTasksByTag(selectedTasks, tagFilter).sort((a, b) => {
     const da = goalCurrent(a, logs, refDate) >= a.target ? 1 : 0;
     const db = goalCurrent(b, logs, refDate) >= b.target ? 1 : 0;
-    return da - db;
+    const priority = sortByPriority && !da && !db
+      ? (a.priority ? priorityRank[a.priority] : 3) - (b.priority ? priorityRank[b.priority] : 3)
+      : 0;
+    return da - db || priority || (a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER);
   });
+  const openTasks = orderedTasks.filter((task) => !isTaskDone(task, logs, refDate));
+  const canReorder = !sortByPriority && tagFilter === 'all' && isPeriodEditable(scope, refDate) && openTasks.length > 1;
+  const saveOrder = (from: number, to: number, onSuccess?: () => void) => {
+    if (!canReorder || saveGoals.isPending || from === to || from < 0 || to < 0 || to >= openTasks.length) return;
+    const ordered = [...openTasks];
+    const [task] = ordered.splice(from, 1);
+    ordered.splice(to, 0, task);
+    const updates = ordered.flatMap((item, sortOrder) => item.sortOrder === sortOrder ? [] : [{
+      id: item.id, title: item.title, target: item.target, weight: item.weight, endDate: item.endDate, sortOrder,
+    }]);
+    saveGoals.mutate({ updates, creates: [], deletes: [] }, { onSuccess });
+  };
+  const dropTask = (id: string, offset: number) => {
+    const from = openTasks.findIndex((task) => task.id === id);
+    const origin = rowCenters.current.get(id);
+    if (from < 0 || origin === undefined) return;
+    let to = from;
+    for (let index = 0; index < openTasks.length; index++) {
+      const center = rowCenters.current.get(openTasks[index].id);
+      if (center === undefined) continue;
+      if (offset > 0 && index > to && origin + offset >= center) to = index;
+      if (offset < 0 && index < to && origin + offset <= center) to = index;
+    }
+    saveOrder(from, to);
+  };
   const writable = (t: Goal) => canLogOn(t, refDate, today);
+  const selectedIndex = openTasks.findIndex((task) => task.id === selectedTask?.id);
   const hasAnyTasks = tasks.length > 0;
   const canAdd = periodRange(scope, refDate).end >= today;
   const openEditor = () => { if (canAdd) setEditing(true); };
@@ -92,10 +127,10 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   };
 
   const closeActions = () => { setSelectedTask(null); saveGoals.reset(); copyTask.reset(); copyTomorrow.reset(); moveTask.reset(); };
-  const editTask = (title: string, tag: TaskTag | null) => {
+  const editTask = (title: string, tag: TaskTag | null, priority: TaskPriority | null) => {
     if (!selectedTask) return;
     saveGoals.mutate({ updates: [{ id: selectedTask.id, title, target: 1, weight: selectedTask.weight,
-      endDate: selectedTask.endDate, tag }], creates: [], deletes: [] }, { onSuccess: closeActions });
+      endDate: selectedTask.endDate, tag, priority }], creates: [], deletes: [] }, { onSuccess: closeActions });
   };
 
   const deleteTask = async (task: Goal) => {
@@ -113,7 +148,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   };
   const duplicateTomorrow = () => {
     if (!selectedTask || selectedTask.timeframe !== 'day' || copyTomorrow.isPending || isTaskDone(selectedTask, logs, refDate)) return;
-    copyTomorrow.mutate(createTaskInPeriod(selectedTask.title, selectedTask.tag, tasks, 'day', tomorrow), {
+    copyTomorrow.mutate(createTaskInPeriod(selectedTask.title, selectedTask.tag, tasks, 'day', tomorrow, selectedTask.priority), {
       onSuccess: () => { closeActions(); showPeriod('day', tomorrow); },
     });
   };
@@ -194,6 +229,15 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
                   <Text variant="caption" style={{ color: active ? c.accent : c.textMuted }}>{option.label}</Text>
                 </Pressable>;
               })}
+              {selectedTasks.some((task) => task.priority) || sortByPriority ? (
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: sortByPriority }}
+                  onPress={() => setSortByPriority((active) => !active)}
+                  style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md,
+                    backgroundColor: sortByPriority ? c.accentSoft : c.surfaceAlt,
+                    borderWidth: 1, borderColor: sortByPriority ? c.accent : c.border }}>
+                  <Text variant="caption" tone={sortByPriority ? 'accent' : 'muted'}>По приоритету</Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
@@ -221,18 +265,24 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
             />
           ) : (
             <View style={{ gap: spacing.md }}>
-              {orderedTasks.map((t) => (
-                <TaskRow
-                  key={t.id}
-                  task={t}
-                  logs={logs}
-                  date={refDate}
-                  readOnly={!writable(t)}
-                  onToggle={logValues}
-                  desktop={desktop}
-                  onActions={(anchor) => { setActionAnchor(anchor); setSelectedTask(t); saveGoals.reset(); moveTask.reset(); }}
-                />
-              ))}
+              {orderedTasks.map((t) => {
+                const draggable = canReorder && !saveGoals.isPending && !isTaskDone(t, logs, refDate);
+                const offset = drag?.id === t.id ? drag.offset : 0;
+                return (
+                  <View key={t.id} onLayout={({ nativeEvent }) => {
+                    const { y, height } = nativeEvent.layout;
+                    rowCenters.current.set(t.id, y + height / 2);
+                  }} style={offset ? { zIndex: 1, opacity: 0.9, transform: [{ translateY: offset }] } : undefined}>
+                    <TaskRow task={t} logs={logs} date={refDate}
+                      readOnly={!writable(t)} onToggle={logValues} desktop={desktop}
+                      dragHandle={draggable ? <TaskDragHandle title={t.title}
+                        onDrag={(offset) => setDrag(offset ? { id: t.id, offset } : undefined)}
+                        onDrop={(offset) => dropTask(t.id, offset)} /> : undefined}
+                      onActions={(anchor) => { setActionAnchor(anchor); setSelectedTask(t); saveGoals.reset(); moveTask.reset(); }}
+                    />
+                  </View>
+                );
+              })}
 
               {selectedTasks.length === 0 ? (
                 <Text variant="body" tone="muted">
@@ -252,6 +302,10 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
               error={saveGoals.error?.message ?? copyTask.error?.message ?? copyTomorrow.error?.message ?? moveTask.error?.message ?? null}
               onClose={closeActions}
               onEdit={editTask}
+              onMoveUp={canReorder && selectedIndex > 0
+                ? () => saveOrder(selectedIndex, selectedIndex - 1, closeActions) : undefined}
+              onMoveDown={canReorder && selectedIndex >= 0 && selectedIndex < openTasks.length - 1
+                ? () => saveOrder(selectedIndex, selectedIndex + 1, closeActions) : undefined}
               onDelete={() => { void deleteTask(selectedTask); }}
               onCopy={duplicateTask}
               onCopyTomorrow={isTaskDone(selectedTask, logs, refDate) ? undefined : duplicateTomorrow}
