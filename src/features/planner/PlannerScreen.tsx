@@ -28,7 +28,7 @@ function GoalsPlanner() {
 function DesktopPlanner() {
   const cal = useCalendar();
   const tasks = useTasksPanel(cal, true);
-  const goals = useGoalsPanel(cal, true);
+  const goals = useGoalsPanel(cal, true, tasks.goalListOffset);
 
   return (
     <CalendarScaffold
