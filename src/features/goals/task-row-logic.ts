@@ -31,11 +31,11 @@ export function taskLogChanges(task: Goal, logs: DailyLog[], date: string, done?
 
 /** Copy a closed task into the current period without moving it or its logs. */
 export function copyTaskIntoPeriod(task: Goal, allTasks: Goal[], date: string): SaveHorizonInput {
-  return createTaskInPeriod(task.title, task.tag ?? null, allTasks, task.timeframe, date);
+  return createTaskInPeriod(task.title, task.tag ?? null, allTasks, task.timeframe, date, task.priority);
 }
 
 export function createTaskInPeriod(
-  title: string, tag: Goal['tag'], allTasks: Goal[], timeframe: Timeframe, date: string,
+  title: string, tag: Goal['tag'], allTasks: Goal[], timeframe: Timeframe, date: string, priority?: Goal['priority'],
 ): SaveHorizonInput {
   const { start, end } = periodRange(timeframe, date);
   const siblings = goalsForScope(allTasks, timeframe, date);
@@ -47,7 +47,7 @@ export function createTaskInPeriod(
     })),
     creates: [{
       kind: 'task', title, timeframe,
-      target: 1, weight: weights[siblings.length], startDate: start, endDate: end, tag: tag ?? null,
+      target: 1, weight: weights[siblings.length], startDate: start, endDate: end, tag: tag ?? null, ...(priority !== undefined ? { priority } : {}),
     }],
     deletes: [],
   };

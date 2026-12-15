@@ -25,6 +25,8 @@ export interface NewGoal {
   startDate: string;
   endDate: string | null;
   tag?: Goal['tag'];
+  priority?: Goal['priority'];
+  sortOrder?: Goal['sortOrder'];
   weekdayMask?: Goal['weekdayMask'];
   unit?: Goal['unit'];
   emoji?: Goal['emoji'];
@@ -40,6 +42,8 @@ export interface GoalPatch {
   weight: number;
   endDate: string | null;
   tag?: Goal['tag'];
+  priority?: Goal['priority'];
+  sortOrder?: Goal['sortOrder'];
   weekdayMask?: Goal['weekdayMask'];
   unit?: Goal['unit'];
   emoji?: Goal['emoji'];

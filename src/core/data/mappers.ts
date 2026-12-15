@@ -22,6 +22,8 @@ export interface GoalRow {
   start_date: string;
   end_date: string | null;
   tag?: Goal['tag'];
+  priority?: Goal['priority'];
+  sort_order?: Goal['sortOrder'];
   weekday_mask?: Goal['weekdayMask'];
   unit?: Goal['unit'];
   habit_emoji?: string | null;
@@ -67,6 +69,8 @@ export const toGoal = (r: GoalRow): Goal => ({
   startDate: r.start_date,
   endDate: r.end_date,
   tag: r.tag ?? null,
+  priority: r.priority ?? null,
+  sortOrder: r.sort_order ?? null,
   weekdayMask: r.weekday_mask ?? null,
   unit: r.unit ?? null,
   ...(r.habit_emoji == null ? {} : { emoji: r.habit_emoji }),

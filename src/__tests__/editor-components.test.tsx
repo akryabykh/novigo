@@ -137,9 +137,14 @@ describe('editor safety', () => {
     const noTag = tags.find((node: any) => node.findByType('Text').props.children === 'Без тега');
     await act(async () => { noTag.props.onPress(); });
     expect(add().props.disabled).toBe(false);
+    const priority = tree.root.findAllByType('Pressable').find((node: any) => node.props.accessibilityLabel === 'Приоритет');
+    await act(async () => { priority.props.onPress(); });
+    const high = tree.root.findAllByType('Pressable').find((node: any) => node.props.accessibilityRole === 'radio' &&
+      node.findAllByType('Text').some((label: any) => label.props.children === 'Высокий'));
+    await act(async () => { high.props.onPress(); });
     await act(async () => { add().props.onPress(); });
     expect(mockSaveQuickTask).toHaveBeenLastCalledWith(expect.objectContaining({ creates: [
-      expect.objectContaining({ title: 'Позвонить', timeframe: 'week', startDate: '2026-10-12', endDate: '2026-10-18', tag: null }),
+      expect.objectContaining({ title: 'Позвонить', timeframe: 'week', startDate: '2026-10-12', endDate: '2026-10-18', tag: null, priority: 'high' }),
     ] }), expect.anything());
     await act(async () => { tree.unmount(); });
   });
