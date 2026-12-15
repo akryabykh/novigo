@@ -120,28 +120,28 @@ describe('editor safety', () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ creates: [expect.objectContaining({ tag: 'home' })] }));
     await act(async () => { tree.unmount(); });
   });
-  test('quick task uses the selected week and requires an explicit tag choice', async () => {
+  test('quick task uses the selected week and requires both tag and priority choices', async () => {
     mockSaveQuickTask.mockClear();
     const props = { uid: 'qa', tasks: [], today: '2026-10-09', date: '2026-10-14', scope: 'week' as const,
       onClose: jest.fn(), onSaved: jest.fn() };
     let tree: any;
     await act(async () => { tree = create(<QuickTask {...props} />); });
     const add = () => tree.root.findAllByType('Button').find((button: any) => button.props.title === 'Добавить задачу');
-    const tags = tree.root.findAllByType('Pressable').filter((node: any) => node.props.accessibilityRole === 'radio');
-    expect(tags).toHaveLength(4);
-    expect(tags.every((node: any) => !node.props.accessibilityState.checked)).toBe(true);
+    const radios = tree.root.findAllByType('Pressable').filter((node: any) => node.props.accessibilityRole === 'radio');
+    expect(radios).toHaveLength(7);
+    expect(radios.every((node: any) => !node.props.accessibilityState.checked)).toBe(true);
     await act(async () => { tree.root.findByType('Input').props.onChangeText('  Позвонить  '); });
     expect(add().props.disabled).toBe(true);
     await act(async () => { tree.root.findByType('Input').props.onSubmitEditing(); });
     expect(mockSaveQuickTask).not.toHaveBeenCalled();
-    const noTag = tags.find((node: any) => node.findByType('Text').props.children === 'Без тега');
+    const noTag = radios.find((node: any) => node.findByType('Text').props.children === 'Без тега');
     await act(async () => { noTag.props.onPress(); });
-    expect(add().props.disabled).toBe(false);
-    const priority = tree.root.findAllByType('Pressable').find((node: any) => node.props.accessibilityLabel === 'Приоритет');
-    await act(async () => { priority.props.onPress(); });
-    const high = tree.root.findAllByType('Pressable').find((node: any) => node.props.accessibilityRole === 'radio' &&
-      node.findAllByType('Text').some((label: any) => label.props.children === 'Высокий'));
+    expect(add().props.disabled).toBe(true);
+    await act(async () => { tree.root.findByType('Input').props.onSubmitEditing(); });
+    expect(mockSaveQuickTask).not.toHaveBeenCalled();
+    const high = radios.find((node: any) => node.props.accessibilityLabel === 'Высокий');
     await act(async () => { high.props.onPress(); });
+    expect(add().props.disabled).toBe(false);
     await act(async () => { add().props.onPress(); });
     expect(mockSaveQuickTask).toHaveBeenLastCalledWith(expect.objectContaining({ creates: [
       expect.objectContaining({ title: 'Позвонить', timeframe: 'week', startDate: '2026-10-12', endDate: '2026-10-18', tag: null, priority: 'high' }),

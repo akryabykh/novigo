@@ -13,7 +13,8 @@ import { useColors } from '../../ui/theme-provider';
 import type { LogInput } from '../calendar/log-cache';
 import { handleActionPress, isTaskDone, taskLogChanges } from './task-row-logic';
 import type { TaskActionAnchor } from './TaskActions';
-import { TaskPriorityFlag } from './TaskPriorityPicker';
+import { TaskPriorityMark } from './TaskPriorityPicker';
+import { plannerCardHeight } from './planner-card-size';
 import { taskTagLabel } from './task-tags';
 
 export function TaskRow({
@@ -37,6 +38,7 @@ export function TaskRow({
   readOnly?: boolean;
 }) {
   const c = useColors();
+  const webSelectionStyle = Platform.OS === 'web' ? { userSelect: 'none' } : undefined;
   const actionsRef = useRef<View>(null);
   const color = timeframeColor[task.timeframe];
   const done = isTaskDone(task, logs, date);
@@ -56,8 +58,9 @@ export function TaskRow({
   });
 
   return (
-    <Card style={desktop ? { minHeight: 52, paddingVertical: spacing.sm } : { minHeight: 68 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+    <Card style={{ height: desktop ? plannerCardHeight.compact : plannerCardHeight.regular,
+      paddingVertical: 0, ...webSelectionStyle }}>
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
         <Pressable onPress={toggle} disabled={readOnly}
           style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, opacity: readOnly && !done ? 0.6 : 1 }}>
           <View
@@ -75,19 +78,19 @@ export function TaskRow({
           </View>
           <View style={{ flex: 1, gap: 3 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-              {task.priority ? <TaskPriorityFlag priority={task.priority} /> : null}
-              <Text variant="label" style={{ flex: 1, color: done ? c.textFaint : c.text,
+              {task.priority ? <TaskPriorityMark priority={task.priority} /> : null}
+              <Text variant="label" selectable={false} maxFontSizeMultiplier={1.2} style={{ flex: 1, color: done ? c.textFaint : c.text,
               textDecorationLine: done ? 'line-through' : 'none', fontFamily: typography.regular }} numberOfLines={2}>
                 {task.title}
               </Text>
             </View>
-            {taskTagLabel(task.tag) ? <Text variant="caption" tone="accent">{taskTagLabel(task.tag)}</Text> : null}
+            {taskTagLabel(task.tag) ? <Text variant="caption" tone="accent" selectable={false} maxFontSizeMultiplier={1.2}>{taskTagLabel(task.tag)}</Text> : null}
           </View>
         </Pressable>
         {dragHandle}
         {onActions ? (
-          <Pressable ref={actionsRef} accessibilityRole="button" accessibilityLabel={`Действия с задачей ${task.title}`} onPress={openActions} hitSlop={8} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1, padding: 4 })}>
-            {desktop ? <Text variant="label" tone="muted">⋯</Text> : <GearIcon size={22} color={c.textMuted} strokeWidth={1.7} />}
+          <Pressable ref={actionsRef} accessibilityRole="button" accessibilityLabel={`Действия с задачей ${task.title}`} onPress={openActions} hitSlop={{ top: 8, bottom: 8, left: 0, right: 8 }} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1, padding: 4 })}>
+            {desktop ? <Text variant="label" tone="muted" selectable={false}>⋯</Text> : <GearIcon size={22} color={c.textMuted} strokeWidth={1.7} />}
           </Pressable>
         ) : null}
       </View>

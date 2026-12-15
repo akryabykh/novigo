@@ -217,6 +217,7 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
                 <GoalRow
                   key={g.id}
                   goal={g}
+                  desktop={desktop}
                   logs={logs}
                   date={refDate}
                   readOnly={!writable(g)}

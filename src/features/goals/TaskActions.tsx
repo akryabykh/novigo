@@ -19,7 +19,7 @@ export function TaskActions({ task, refDate, locked = false, saving, error, onCl
   saving: boolean;
   error: string | null;
   onClose: () => void;
-  onEdit: (title: string, tag: TaskTag | null, priority: TaskPriority | null) => void;
+  onEdit: (title: string, tag: TaskTag | null, priority: TaskPriority) => void;
   onDelete: () => void;
   onMove: (input: TaskMoveInput) => void;
   onCopy?: () => void;
@@ -43,7 +43,7 @@ export function TaskActions({ task, refDate, locked = false, saving, error, onCl
   const buttonStyle = desktop ? { height: 36, paddingHorizontal: spacing.sm } : undefined;
 
   const saveTitle = () => {
-    if (locked) return;
+    if (locked || !priority) return;
     if (!title.trim()) { setLocalError('Название задачи не может быть пустым'); return; }
     onEdit(title.trim(), tag, priority);
   };
@@ -92,7 +92,7 @@ export function TaskActions({ task, refDate, locked = false, saving, error, onCl
               <Input label="Название задачи" value={title} onChangeText={(v) => { setTitle(v); setLocalError(null); }} editable={!saving} />
               <TaskTagPicker value={tag} onChange={setTag} disabled={saving} />
               <TaskPriorityPicker value={priority} onChange={setPriority} disabled={saving} />
-              <Button style={buttonStyle} title="Сохранить" onPress={saveTitle} loading={saving} />
+              <Button style={buttonStyle} title="Сохранить" disabled={!priority} onPress={saveTitle} loading={saving} />
               <Button style={buttonStyle} title="Назад" variant="secondary" onPress={() => setMode('menu')} disabled={saving} />
             </>
           ) : (
