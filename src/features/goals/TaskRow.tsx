@@ -59,7 +59,7 @@ export function TaskRow({
 
   return (
     <Card style={{ height: desktop ? plannerCardHeight.compact : plannerCardHeight.regular,
-      paddingVertical: 0, ...webSelectionStyle }}>
+      paddingVertical: 0, paddingHorizontal: spacing.md, ...webSelectionStyle }}>
       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
         <Pressable onPress={toggle} disabled={readOnly}
           style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, opacity: readOnly && !done ? 0.6 : 1 }}>
@@ -79,12 +79,12 @@ export function TaskRow({
           <View style={{ flex: 1, gap: 3 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
               {task.priority ? <TaskPriorityMark priority={task.priority} /> : null}
-              <Text variant="label" selectable={false} maxFontSizeMultiplier={1.2} style={{ flex: 1, color: done ? c.textFaint : c.text,
+              <Text variant="label" selectable={false} maxFontSizeMultiplier={desktop ? 1.1 : 1.2} style={{ flex: 1, color: done ? c.textFaint : c.text,
               textDecorationLine: done ? 'line-through' : 'none', fontFamily: typography.regular }} numberOfLines={2}>
                 {task.title}
               </Text>
             </View>
-            {taskTagLabel(task.tag) ? <Text variant="caption" tone="accent" selectable={false} maxFontSizeMultiplier={1.2}>{taskTagLabel(task.tag)}</Text> : null}
+            {taskTagLabel(task.tag) ? <Text variant="caption" tone="accent" selectable={false} maxFontSizeMultiplier={desktop ? 1.1 : 1.2}>{taskTagLabel(task.tag)}</Text> : null}
           </View>
         </Pressable>
         {dragHandle}

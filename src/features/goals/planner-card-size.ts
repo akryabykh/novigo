@@ -1,1 +1,1 @@
-export const plannerCardHeight = { compact: 76, regular: 88 };
+export const plannerCardHeight = { compact: 68, regular: 74 };

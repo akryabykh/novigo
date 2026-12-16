@@ -56,7 +56,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   const [selectedTask, setSelectedTask] = useState<Goal | null>(null);
   const [filterHeight, setFilterHeight] = useState(0);
   const rowCenters = useRef(new Map<string, number>());
-  const [drag, setDrag] = useState<{ id: string; offset: number }>();
+  const [drag, setDrag] = useState<{ id: string; offset: number; targetId?: string; side?: 'top' | 'bottom' }>();
   const [sortByPriority, setSortByPriority] = useState(false);
   const [tagFilter, setTagFilter] = useState<TaskTag | null | 'all'>('all');
 
@@ -101,10 +101,10 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
     }]);
     saveGoals.mutate({ updates, creates: [], deletes: [] }, { onSuccess });
   };
-  const dropTask = (id: string, offset: number) => {
+  const taskDropPosition = (id: string, offset: number) => {
     const from = openTasks.findIndex((task) => task.id === id);
     const origin = rowCenters.current.get(id);
-    if (from < 0 || origin === undefined) return;
+    if (from < 0 || origin === undefined) return { from, to: from };
     let to = from;
     for (let index = 0; index < openTasks.length; index++) {
       const center = rowCenters.current.get(openTasks[index].id);
@@ -112,6 +112,15 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
       if (offset > 0 && index > to && origin + offset >= center) to = index;
       if (offset < 0 && index < to && origin + offset <= center) to = index;
     }
+    return { from, to };
+  };
+  const previewDrop = (id: string, offset: number) => {
+    const { from, to } = taskDropPosition(id, offset);
+    setDrag({ id, offset, targetId: from !== to ? openTasks[to]?.id : undefined,
+      side: to < from ? 'top' : 'bottom' });
+  };
+  const dropTask = (id: string, offset: number) => {
+    const { from, to } = taskDropPosition(id, offset);
     saveOrder(from, to);
   };
   const writable = (t: Goal) => canLogOn(t, refDate, today);
@@ -264,22 +273,30 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
               onCta={canAdd && !desktop ? openEditor : undefined}
             />
           ) : (
-            <View style={{ gap: spacing.md }}>
+            <View style={{ gap: spacing.sm, marginHorizontal: desktop ? 0 : spacing.xs }}>
               {orderedTasks.map((t) => {
                 const draggable = canReorder && !saveGoals.isPending && !isTaskDone(t, logs, refDate);
                 const offset = drag?.id === t.id ? drag.offset : 0;
+                const insertionSide = drag?.targetId === t.id ? drag.side : undefined;
                 return (
                   <View key={t.id} onLayout={({ nativeEvent }) => {
                     const { y, height } = nativeEvent.layout;
                     rowCenters.current.set(t.id, y + height / 2);
-                  }} style={offset ? { zIndex: 1, opacity: 0.9, transform: [{ translateY: offset }] } : undefined}>
+                  }} style={offset ? { zIndex: 1, opacity: 0.8, transform: [{ translateY: offset }] } : insertionSide ? { zIndex: 2 } : undefined}>
                     <TaskRow task={t} logs={logs} date={refDate}
                       readOnly={!writable(t)} onToggle={logValues} desktop={desktop}
-                      dragHandle={draggable ? <TaskDragHandle title={t.title}
-                        onDrag={(offset) => setDrag(offset ? { id: t.id, offset } : undefined)}
-                        onDrop={(offset) => dropTask(t.id, offset)} /> : undefined}
+                      dragHandle={draggable ? <TaskDragHandle title={t.title} desktop={desktop}
+                        onDrag={(offset) => previewDrop(t.id, offset)}
+                        onDrop={(offset) => dropTask(t.id, offset)}
+                        onCancel={() => setDrag(undefined)} /> : undefined}
                       onActions={(anchor) => { setActionAnchor(anchor); setSelectedTask(t); saveGoals.reset(); moveTask.reset(); }}
                     />
+                    {insertionSide ? <View pointerEvents="none" style={{
+                      position: 'absolute', left: 0, right: 0, [insertionSide]: -(spacing.sm + 2) / 2,
+                      height: 2, backgroundColor: c.accent, justifyContent: 'center',
+                    }}>
+                      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.accent }} />
+                    </View> : null}
                   </View>
                 );
               })}
