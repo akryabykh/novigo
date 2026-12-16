@@ -72,15 +72,15 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
       <Card padded={false} style={{ overflow: 'hidden', height: desktop ? plannerCardHeight.compact : plannerCardHeight.regular }}>
         <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0,
           width: `${progress * 100}%`, backgroundColor: tint }} />
-        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingRight: spacing.lg }}>
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingRight: spacing.md }}>
           <Pressable accessibilityRole="button" accessibilityLabel={`Настройки цели: ${goal.title}`}
             accessibilityHint={amount} onPress={() => setDraft(String(logged).replace('.', ','))}
-            style={{ flex: 1, alignSelf: 'stretch', paddingLeft: spacing.lg,
+            style={{ flex: 1, alignSelf: 'stretch', paddingLeft: spacing.md,
               flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
             <Text style={{ fontSize: 21 }}>{goal.emoji || '🎯'}</Text>
             <View style={{ flex: 1, gap: 3 }}>
-              <Text variant="label" numberOfLines={2} maxFontSizeMultiplier={1.2}>{goal.title}</Text>
-              <Text variant="caption" tone="muted" numberOfLines={1} maxFontSizeMultiplier={1.2}>{scheduleLabel(goal)} · {amount}</Text>
+              <Text variant="label" numberOfLines={2} maxFontSizeMultiplier={desktop ? 1.1 : 1.2}>{goal.title}</Text>
+              <Text variant="caption" tone="muted" numberOfLines={1} maxFontSizeMultiplier={desktop ? 1.1 : 1.2}>{scheduleLabel(goal)} · {amount}</Text>
             </View>
           </Pressable>
           {done && onFinish ? (

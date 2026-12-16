@@ -212,7 +212,7 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
               onCta={desktop ? undefined : () => openAdd()}
             />
           ) : (
-            <View style={{ gap: spacing.md, marginTop: desktop && orderedGoals.length ? listOffset : undefined }}>
+            <View style={{ gap: spacing.sm, marginHorizontal: desktop ? 0 : spacing.xs, marginTop: desktop && orderedGoals.length ? listOffset : undefined }}>
               {orderedGoals.map((g) => (
                 <GoalRow
                   key={g.id}

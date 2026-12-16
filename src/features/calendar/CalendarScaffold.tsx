@@ -91,7 +91,7 @@ export function CalendarScaffold({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={c.accent} />}>
-        <View style={{ width: '100%', maxWidth: desktop ? 1200 : CALENDAR_WIDTH, flexGrow: 1, paddingHorizontal: spacing.xl, gap: spacing.lg }}>
+        <View style={{ width: '100%', maxWidth: desktop ? 1100 : CALENDAR_WIDTH, flexGrow: 1, paddingHorizontal: spacing.xl, gap: spacing.lg }}>
           {isError ? (
             <EmptyState
               emoji="⚠️"
