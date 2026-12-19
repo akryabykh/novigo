@@ -5,16 +5,18 @@ import type { Goal, TaskPriority, TaskTag } from '../../core/domain';
 import { Button, Input, Text } from '../../ui/components';
 import { radius, spacing } from '../../ui/theme';
 import { useColors } from '../../ui/theme-provider';
-import { nextTaskPeriod } from './task-move';
+import { todayISO } from '../../core/logic';
+import { TaskMovePicker } from './TaskMovePicker';
 import type { TaskMoveInput } from '../offline/sync';
 import { TaskPriorityPicker } from './TaskPriorityPicker';
 import { TaskTagPicker } from './TaskTagPicker';
 
 export type TaskActionAnchor = { right: number; top: number; bottom: number };
 
-export function TaskActions({ task, refDate, locked = false, saving, error, onClose, onEdit, onDelete, onMove, onCopy, onCopyTomorrow, onMoveUp, onMoveDown, desktop = false, anchor }: {
+export function TaskActions({ task, today = todayISO(), locked = false, saving, error, onClose, onEdit, onDelete, onMove, onCopy, onCopyTomorrow, onMoveUp, onMoveDown, desktop = false, anchor }: {
   task: Goal;
   refDate: string;
+  today?: string;
   locked?: boolean;
   saving: boolean;
   error: string | null;
@@ -38,7 +40,7 @@ export function TaskActions({ task, refDate, locked = false, saving, error, onCl
   const [localError, setLocalError] = useState<string | null>(null);
   const anchored = desktop && mode === 'menu' && anchor && anchor.top >= 0 && anchor.bottom <= height ? anchor : undefined;
   const panelWidth = 340;
-  const maxHeight = Math.min(420, height - 32);
+  const maxHeight = Math.min(mode === 'move' ? 720 : 420, height - 32);
   const placeBelow = anchored && (height - anchored.bottom >= 280 || height - anchored.bottom >= anchored.top);
   const buttonStyle = desktop ? { height: 36, paddingHorizontal: spacing.sm } : undefined;
 
@@ -97,9 +99,7 @@ export function TaskActions({ task, refDate, locked = false, saving, error, onCl
             </>
           ) : (
             <>
-              <Text variant="body">Отметка выполнения будет сброшена.</Text>
-              <Button style={buttonStyle} title="Перенести на следующий период" variant="secondary"
-                onPress={() => onMove({ taskId: task.id, from: task.timeframe, ...nextTaskPeriod(task.timeframe, refDate) })} disabled={saving} />
+              <TaskMovePicker task={task} today={today} saving={saving} onMove={onMove} />
               <Button style={buttonStyle} title="Назад" variant="ghost" onPress={() => setMode('menu')} disabled={saving} />
             </>
           )}

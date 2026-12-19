@@ -56,7 +56,8 @@ export function CalendarScaffold({
 }) {
   const c = useColors();
   const { width } = useWindowDimensions();
-  const ringsWidth = Math.min(width, CALENDAR_WIDTH) - 2 * spacing.xl - (ORDER.length - 1) * spacing.sm;
+  const horizontalPadding = desktop ? spacing.xl : spacing.md;
+  const ringsWidth = Math.min(width, CALENDAR_WIDTH) - 2 * horizontalPadding - (ORDER.length - 1) * spacing.sm;
   const cardWidth = ringsWidth / ORDER.length - 2 * RING_BORDER;
   const ringSize = Math.max(1, Math.min(RING_SIZE, Math.floor(cardWidth - 2 * spacing.xs)));
   const ringRadius = ringSize / 2;
@@ -91,7 +92,7 @@ export function CalendarScaffold({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={c.accent} />}>
-        <View style={{ width: '100%', maxWidth: desktop ? 1100 : CALENDAR_WIDTH, flexGrow: 1, paddingHorizontal: spacing.xl, gap: spacing.lg }}>
+        <View style={{ width: '100%', maxWidth: desktop ? 1100 : CALENDAR_WIDTH, flexGrow: 1, paddingHorizontal: horizontalPadding, gap: spacing.lg }}>
           {isError ? (
             <EmptyState
               emoji="⚠️"

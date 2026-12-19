@@ -273,7 +273,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
               onCta={canAdd && !desktop ? openEditor : undefined}
             />
           ) : (
-            <View style={{ gap: spacing.sm, marginHorizontal: desktop ? 0 : spacing.xs }}>
+            <View style={{ gap: spacing.sm }}>
               {orderedTasks.map((t) => {
                 const draggable = canReorder && !saveGoals.isPending && !isTaskDone(t, logs, refDate);
                 const offset = drag?.id === t.id ? drag.offset : 0;
@@ -313,7 +313,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
           )}
           {desktop ? taskForm : null}
           {selectedTask ? (
-            <TaskActions key={selectedTask.id} task={selectedTask} refDate={refDate} desktop={desktop} anchor={actionAnchor}
+            <TaskActions key={selectedTask.id} task={selectedTask} refDate={refDate} today={today} desktop={desktop} anchor={actionAnchor}
               locked={!isPeriodEditable(selectedTask.timeframe, refDate)}
               saving={saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending}
               error={saveGoals.error?.message ?? copyTask.error?.message ?? copyTomorrow.error?.message ?? moveTask.error?.message ?? null}
@@ -327,7 +327,10 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
               onCopy={duplicateTask}
               onCopyTomorrow={isTaskDone(selectedTask, logs, refDate) ? undefined : duplicateTomorrow}
               onMove={(input) => {
-                if (input.to === selectedTask.timeframe) moveTask.mutate(input, { onSuccess: closeActions });
+                moveTask.mutate(input, { onSuccess: () => {
+                  closeActions();
+                  showPeriod(input.to, input.startDate <= today && today <= input.endDate ? today : input.startDate);
+                } });
               }} />
           ) : null}
         </>

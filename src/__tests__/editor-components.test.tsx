@@ -36,6 +36,9 @@ describe('editor safety', () => {
     await act(async () => { tree = create(<CalendarScaffold cal={cal} rings={{ day: .8, week: .6, month: .2 }}
       pendingTaskCounts={{ day: 1, week: 12, month: 105 }} daysWithProgress={new Set()}
       onSelectScope={noop} isError={false} refetch={noop} isRefetching={false}><></></CalendarScaffold>); });
+    const container = tree.root.findAllByType('View').find((node: any) => node.props.style?.maxWidth === 560);
+    const padding = container.props.style.paddingHorizontal;
+    expect(padding).toBe(12);
     const cards = tree.root.findAllByType('Pressable').filter((node: any) => node.props.accessibilityHint?.startsWith('Выполнено'));
     expect(cards).toHaveLength(3);
     for (const [index, card] of cards.entries()) {
@@ -43,7 +46,7 @@ describe('editor safety', () => {
       const badge = card.findByType('View');
       const r = ring.props.size / 2;
       const badgeRadius = badge.props.style.width / 2;
-      const cardInnerWidth = (width - 48 - 16) / 3 - 2 * card.props.style.borderWidth;
+      const cardInnerWidth = (width - 2 * padding - 16) / 3 - 2 * card.props.style.borderWidth;
       const dx = cardInnerWidth / 2 - badge.props.style.right - badgeRadius;
       const dy = card.props.style.paddingTop + r - badge.props.style.top - badgeRadius;
       expect(Math.hypot(dx, dy) - r - badgeRadius).toBeGreaterThanOrEqual(4);
