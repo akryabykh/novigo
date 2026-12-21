@@ -22,6 +22,7 @@ export function TaskRow({
   logs,
   date,
   onToggle,
+  onRecover,
   onActions,
   dragHandle,
   readOnly,
@@ -31,6 +32,7 @@ export function TaskRow({
   logs: DailyLog[];
   date: string;
   onToggle: (changes: LogInput[]) => void;
+  onRecover?: () => void;
   dragHandle?: React.ReactNode;
   onActions?: (anchor?: TaskActionAnchor) => void;
   desktop?: boolean;
@@ -44,7 +46,8 @@ export function TaskRow({
   const done = isTaskDone(task, logs, date);
 
   const toggle = () => {
-    if (readOnly || !canLogOn(task, date)) return;
+    if (readOnly) { onRecover?.(); return; }
+    if (!canLogOn(task, date)) return;
     if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
     onToggle(taskLogChanges(task, logs, date));
   };
@@ -61,15 +64,16 @@ export function TaskRow({
     <Card style={{ height: desktop ? plannerCardHeight.compact : plannerCardHeight.regular,
       paddingVertical: 0, paddingHorizontal: spacing.md, ...webSelectionStyle }}>
       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-        <Pressable onPress={toggle} disabled={readOnly}
-          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, opacity: readOnly && !done ? 0.6 : 1 }}>
+        <Pressable onPress={toggle} disabled={readOnly && !onRecover}
+          accessibilityHint={onRecover ? 'Открыть восстановление задачи' : undefined}
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, opacity: readOnly && !done && !onRecover ? 0.6 : 1 }}>
           <View
             style={{
               width: 26,
               height: 26,
               borderRadius: 13,
               borderWidth: done ? 0 : 2,
-              borderColor: c.border,
+              borderColor: onRecover ? color : c.border,
               backgroundColor: done ? color : 'transparent',
               alignItems: 'center',
               justifyContent: 'center',

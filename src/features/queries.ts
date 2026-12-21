@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 
 import {
   getProfile,
+  supabase,
   listGoalsByUser,
   listLogsByGoals,
   saveHorizon,
@@ -12,6 +13,7 @@ import {
   type SaveHorizonInput,
 } from '../core/data';
 import type { DailyLog, Goal, GoalKind, Timeframe } from '../core/domain';
+import type { RecoveryLimits } from './goals/task-recovery';
 import { qk } from '../core/query';
 import { listRestDays, setRestDay } from '../core/data/rest-days-repo';
 import { syncGamification } from './gamification/sync';
@@ -34,6 +36,58 @@ async function loadNativeWorkspace(uid: string): Promise<Workspace> {
 
 /** Re-exported so the editor/screens keep a single name for a goal patch. */
 export type GoalUpdate = GoalPatch;
+
+const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+export function useTaskRecoveryLimits(uid: string | undefined, day: string, enabled = true) {
+  return useQuery({
+    queryKey: [...qk.recoveries(uid ?? 'anon'), day.slice(0, 7)],
+    enabled: !!uid && enabled,
+    refetchOnWindowFocus: true,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('task_recovery_limits', { p_time_zone: localTimeZone() });
+      if (error) throw error;
+      return data as RecoveryLimits;
+    },
+  });
+}
+
+export function useRestoreTask(uid: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: async ({ taskId, timeframe, periodStart }: {
+      taskId: string; timeframe: Timeframe; periodStart: string;
+    }) => {
+      if (!uid) throw new Error('Войдите в аккаунт');
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw new Error('Для восстановления подключитесь к интернету.');
+      }
+      const { data, error } = await supabase.rpc('restore_previous_task', {
+        p_task_id: taskId, p_timeframe: timeframe, p_period_start: periodStart, p_time_zone: localTimeZone(),
+      });
+      if (error) {
+        const messages: Record<string, string> = {
+          recovery_limit_exhausted: 'Лимит восстановлений исчерпан.',
+          recovery_period_closed: 'Этот период уже нельзя восстановить.',
+          recovery_task_unavailable: 'Задача была изменена или удалена.',
+        };
+        throw new Error(messages[error.message] ?? 'Не удалось восстановить задачу. Повторите попытку.');
+      }
+      return data as RecoveryLimits;
+    },
+    onSuccess: async (limits) => {
+      if (!uid) return;
+      qc.setQueryData([...qk.recoveries(uid), limits.monthStart.slice(0, 7)], limits);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: qk.workspace(uid) }),
+        qc.invalidateQueries({ queryKey: qk.medals(uid) }),
+        qc.invalidateQueries({ queryKey: qk.recoveries(uid) }),
+      ]);
+    },
+    onError: () => { if (uid) void qc.invalidateQueries({ queryKey: qk.recoveries(uid) }); },
+  });
+}
 
 export function useProfile(uid: string | undefined) {
   return useQuery({

@@ -19,9 +19,10 @@ import { QuickTask } from '../goals/QuickTask';
 import { TaskActions, type TaskActionAnchor } from '../goals/TaskActions';
 import { copyTaskIntoPeriod, createTaskInPeriod, isTaskDone, openTaskCounts } from '../goals/task-row-logic';
 import { TaskDragHandle } from '../goals/TaskDragHandle';
+import { recoveryPeriod } from '../goals/task-recovery';
 import { TaskRow } from '../goals/TaskRow';
 import { filterTasksByTag, TASK_TAGS } from '../goals/task-tags';
-import { useMoveTask, useSaveGoals, useSetRestDay, useWorkspace, type GoalUpdate } from '../queries';
+import { useMoveTask, useSaveGoals, useSetRestDay, useWorkspace, useRestoreTask, useTaskRecoveryLimits, type GoalUpdate } from '../queries';
 import { Button, Card, EmptyState, PlusIcon, ProgressBar, Skeleton, Text } from '../../ui/components';
 import { confirmAction } from '../../ui/confirm';
 import { radius, spacing, timeframeColor, timeframeLabel } from '../../ui/theme';
@@ -50,6 +51,8 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   const copyTomorrow = useSaveGoals(uid, 'task', 'day', tomorrow);
   const moveTask = useMoveTask(uid);
   const restDay = useSetRestDay(uid);
+  const restoreTask = useRestoreTask(uid);
+  const recoveryLimits = useTaskRecoveryLimits(uid, today);
 
   const [editing, setEditing] = useState(false);
   const [actionAnchor, setActionAnchor] = useState<TaskActionAnchor>();
@@ -135,7 +138,16 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
     cal.setRefDate(date > today && range.start <= today && today <= range.end ? today : date);
   };
 
-  const closeActions = () => { setSelectedTask(null); saveGoals.reset(); copyTask.reset(); copyTomorrow.reset(); moveTask.reset(); };
+  const closeActions = () => { setSelectedTask(null); saveGoals.reset(); copyTask.reset(); copyTomorrow.reset(); moveTask.reset(); restoreTask.reset(); };
+  const restoreSelected = async () => {
+    if (!selectedTask || restoreTask.isPending) return;
+    const period = recoveryPeriod(selectedTask, logs, refDate, today);
+    if (!period || recoveryLimits.data?.[selectedTask.timeframe] === 0) return;
+    if (!await confirmAction(`Восстановить «${selectedTask.title}»? Будет использовано одно восстановление за этот месяц.`,
+      { title: 'Восстановить задачу', confirmLabel: 'Восстановить' })) return;
+    restoreTask.mutate({ taskId: selectedTask.id, timeframe: selectedTask.timeframe, periodStart: period.start },
+      { onSuccess: closeActions });
+  };
   const editTask = (title: string, tag: TaskTag | null, priority: TaskPriority | null) => {
     if (!selectedTask) return;
     saveGoals.mutate({ updates: [{ id: selectedTask.id, title, target: 1, weight: selectedTask.weight,
@@ -285,11 +297,15 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
                   }} style={offset ? { zIndex: 1, opacity: 0.8, transform: [{ translateY: offset }] } : insertionSide ? { zIndex: 2 } : undefined}>
                     <TaskRow task={t} logs={logs} date={refDate}
                       readOnly={!writable(t)} onToggle={logValues} desktop={desktop}
+                      onRecover={recoveryPeriod(t, logs, refDate, today) ? () => {
+                        setActionAnchor(undefined); setSelectedTask(t); restoreTask.reset();
+                        saveGoals.reset(); moveTask.reset();
+                      } : undefined}
                       dragHandle={draggable ? <TaskDragHandle title={t.title} desktop={desktop}
                         onDrag={(offset) => previewDrop(t.id, offset)}
                         onDrop={(offset) => dropTask(t.id, offset)}
                         onCancel={() => setDrag(undefined)} /> : undefined}
-                      onActions={(anchor) => { setActionAnchor(anchor); setSelectedTask(t); saveGoals.reset(); moveTask.reset(); }}
+                      onActions={(anchor) => { setActionAnchor(anchor); setSelectedTask(t); saveGoals.reset(); moveTask.reset(); restoreTask.reset(); }}
                     />
                     {insertionSide ? <View pointerEvents="none" style={{
                       position: 'absolute', left: 0, right: 0, [insertionSide]: -(spacing.sm + 2) / 2,
@@ -315,9 +331,11 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
           {selectedTask ? (
             <TaskActions key={selectedTask.id} task={selectedTask} refDate={refDate} today={today} desktop={desktop} anchor={actionAnchor}
               locked={!isPeriodEditable(selectedTask.timeframe, refDate)}
-              saving={saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending}
-              error={saveGoals.error?.message ?? copyTask.error?.message ?? copyTomorrow.error?.message ?? moveTask.error?.message ?? null}
+              saving={saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending || restoreTask.isPending}
+              error={restoreTask.error?.message ?? saveGoals.error?.message ?? copyTask.error?.message ?? copyTomorrow.error?.message ?? moveTask.error?.message ?? null}
               onClose={closeActions}
+              onRecover={recoveryPeriod(selectedTask, logs, refDate, today) ? () => { void restoreSelected(); } : undefined}
+              recoveriesLeft={recoveryLimits.data?.[selectedTask.timeframe]}
               onEdit={editTask}
               onMoveUp={canReorder && selectedIndex > 0
                 ? () => saveOrder(selectedIndex, selectedIndex - 1, closeActions) : undefined}
@@ -340,7 +358,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   return {
     goalListOffset: desktop && orderedTasks.length > 0 && filterHeight > 0 ? filterHeight + spacing.md : 0,
     content, rings, daysWithProgress, isError, refetch, isRefetching,
-    navigationDisabled: editing || !!selectedTask || saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending || restDay.isPending,
+    navigationDisabled: editing || !!selectedTask || saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending || restDay.isPending || restoreTask.isPending,
     onSelectScope: (period: typeof scope) => { cal.setScope(period); setEditing(false); },
     saveError: saveGoals.isError && !editing ? saveGoals.error.message : saveError ? 'Не удалось сохранить отметку. Проверь соединение и повтори.' : null,
     onDismissError: () => { clearSaveError(); saveGoals.reset(); },
