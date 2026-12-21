@@ -22,7 +22,7 @@ import { TaskDragHandle } from '../goals/TaskDragHandle';
 import { recoveryPeriod } from '../goals/task-recovery';
 import { TaskRow } from '../goals/TaskRow';
 import { filterTasksByTag, TASK_TAGS } from '../goals/task-tags';
-import { useMoveTask, useSaveGoals, useSetRestDay, useWorkspace, useRestoreTask, useTaskRecoveryLimits, type GoalUpdate } from '../queries';
+import { useMoveTask, useSaveGoals, useSetRestDay, useWorkspace, useRestorePrevious, useRecoveryLimits, type GoalUpdate } from '../queries';
 import { Button, Card, EmptyState, PlusIcon, ProgressBar, Skeleton, Text } from '../../ui/components';
 import { confirmAction } from '../../ui/confirm';
 import { radius, spacing, timeframeColor, timeframeLabel } from '../../ui/theme';
@@ -51,8 +51,8 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   const copyTomorrow = useSaveGoals(uid, 'task', 'day', tomorrow);
   const moveTask = useMoveTask(uid);
   const restDay = useSetRestDay(uid);
-  const restoreTask = useRestoreTask(uid);
-  const recoveryLimits = useTaskRecoveryLimits(uid, today);
+  const restoreTask = useRestorePrevious(uid);
+  const recoveryLimits = useRecoveryLimits(uid, today);
 
   const [editing, setEditing] = useState(false);
   const [actionAnchor, setActionAnchor] = useState<TaskActionAnchor>();
@@ -145,7 +145,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
     if (!period || recoveryLimits.data?.[selectedTask.timeframe] === 0) return;
     if (!await confirmAction(`Восстановить «${selectedTask.title}»? Будет использовано одно восстановление за этот месяц.`,
       { title: 'Восстановить задачу', confirmLabel: 'Восстановить' })) return;
-    restoreTask.mutate({ taskId: selectedTask.id, timeframe: selectedTask.timeframe, periodStart: period.start },
+    restoreTask.mutate({ goalId: selectedTask.id, timeframe: selectedTask.timeframe, periodStart: period.start },
       { onSuccess: closeActions });
   };
   const editTask = (title: string, tag: TaskTag | null, priority: TaskPriority | null) => {
