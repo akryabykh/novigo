@@ -14,6 +14,8 @@ export function useWorkspaceRealtime(uid: string | undefined) {
     const refresh = () => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       void qc.invalidateQueries({ queryKey: qk.workspace(uid), exact: true });
+      void qc.invalidateQueries({ queryKey: qk.recoveries(uid) });
+      void qc.invalidateQueries({ queryKey: qk.medals(uid) });
     };
     return subscribeToWorkspace(client, uid, refresh);
   }, [uid, qc]);

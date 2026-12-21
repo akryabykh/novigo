@@ -31,6 +31,7 @@ jest.mock('../features/auth/auth-provider', () => ({ useAuth: () => ({
 }) }));
 jest.mock('../features/queries', () => ({
   useProfile: () => ({ data: { firstName:'QA', lastName:'Local' } }),
+  useTaskRecoveryLimits: () => ({ data: { day: 2, week: 1, month: 0 } }),
   useUpdateNames: () => ({ mutate:mockMutate, isPending:false }),
 }));
 jest.mock('../features/statistics/StatisticsContent', () => ({ StatisticsContent: () => null }));

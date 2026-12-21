@@ -13,7 +13,7 @@ import { TaskTagPicker } from './TaskTagPicker';
 
 export type TaskActionAnchor = { right: number; top: number; bottom: number };
 
-export function TaskActions({ task, today = todayISO(), locked = false, saving, error, onClose, onEdit, onDelete, onMove, onCopy, onCopyTomorrow, onMoveUp, onMoveDown, desktop = false, anchor }: {
+export function TaskActions({ task, today = todayISO(), locked = false, saving, error, onClose, onEdit, onDelete, onMove, onCopy, onCopyTomorrow, onMoveUp, onMoveDown, onRecover, recoveriesLeft, desktop = false, anchor }: {
   task: Goal;
   refDate: string;
   today?: string;
@@ -28,6 +28,8 @@ export function TaskActions({ task, today = todayISO(), locked = false, saving, 
   onCopyTomorrow?: () => void;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
+  onRecover?: () => void;
+  recoveriesLeft?: number;
   desktop?: boolean;
   anchor?: TaskActionAnchor;
 }) {
@@ -73,6 +75,11 @@ export function TaskActions({ task, today = todayISO(), locked = false, saving, 
           <Text variant="heading" numberOfLines={2}>{task.title}</Text>
           {mode === 'menu' ? (
             <>
+              {onRecover ? (
+                <Button style={buttonStyle} title={recoveriesLeft === undefined ? 'Восстановить задачу'
+                  : `Восстановить задачу · осталось ${recoveriesLeft}`}
+                  onPress={onRecover} disabled={saving || recoveriesLeft === 0} />
+              ) : null}
               {locked ? (
                 <Button style={buttonStyle} title="Скопировать на новый период" variant="secondary" onPress={() => onCopy?.()} disabled={saving || !onCopy} />
               ) : (
