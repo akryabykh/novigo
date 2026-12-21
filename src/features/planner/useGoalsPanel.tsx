@@ -14,7 +14,7 @@ import {
 import { useAuth } from '../auth/auth-provider';
 import type { Calendar } from '../calendar/useCalendar';
 import { useOptimisticLog } from '../calendar/useOptimisticLog';
-import { goalRecoveryPeriod } from '../goals/task-recovery';
+import { goalRecoveryPeriod, isRecoveryOpened } from '../goals/task-recovery';
 import { GoalRow } from '../goals/GoalRow';
 import { HorizonEditor, type SavePayload } from '../goals/HorizonEditor';
 import { useSaveGoals, useWorkspace, useRestorePrevious, useRecoveryLimits, type GoalUpdate } from '../queries';
@@ -40,8 +40,8 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
   const { data: ws, isLoading, isError, refetch, isRefetching } = useWorkspace(uid);
   const { logValue, isSaving: savingLog, saveError, clearSaveError } = useOptimisticLog(uid);
   const saveGoals = useSaveGoals(uid, 'goal', scope, refDate);
-  const restoreGoal = useRestorePrevious(uid, 'goal');
-  const recoveryLimits = useRecoveryLimits(uid, today, 'goal');
+  const restoreGoal = useRestorePrevious(uid, today);
+  const recoveryLimits = useRecoveryLimits(uid, today);
 
   const [editing, setEditing] = useState(false);
   const [addNew, setAddNew] = useState(false);
@@ -111,14 +111,21 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
     saveGoals.mutate({ updates: redistribute(siblings, goal.weight), creates: [], deletes: [goal.id] });
   };
 
-  const restore = async (goal: Goal) => {
+  const restore = async (goal: Goal, value: number) => {
     if (restoreGoal.isPending) return false;
-    const period = goalRecoveryPeriod(goal, logs, refDate, today);
-    if (!period || recoveryLimits.data?.[goal.timeframe] === 0) return false;
-    if (!await confirmAction(`Восстановить «${goal.title}»? Норма за этот период будет выполнена за одно восстановление.`,
-      { title: 'Восстановить цель', confirmLabel: 'Восстановить' })) return false;
+    const period = goalRecoveryPeriod(goal, refDate, today);
+    if (!period) return false;
+    const opened = isRecoveryOpened(goal.timeframe, recoveryLimits.data);
+    if (!opened) {
+      if (recoveryLimits.data?.[goal.timeframe] === 0) return false;
+      const label = goal.timeframe === 'day' ? 'день' : 'неделю';
+      if (!await confirmAction(`Исправить ${label}? Одно восстановление откроет отметки всех задач и целей этого периода.`,
+        { title: 'Восстановление периода', confirmLabel: 'Исправить' })) return false;
+    }
     try {
-      await restoreGoal.mutateAsync({ goalId: goal.id, timeframe: goal.timeframe, periodStart: period.start });
+      await restoreGoal.mutateAsync({ goalId: goal.id, timeframe: goal.timeframe, periodStart: period.start,
+        changes: [{ goalId: goal.id, date: refDate, value,
+          expectedValue: logs.find((log) => log.goalId === goal.id && log.date === refDate)?.value ?? 0 }] });
       return true;
     } catch {
       return false;
@@ -243,7 +250,8 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
                   onFinish={g.mode === 'cumulative' && refDate === today ? () => { void closeGoal(g, 'completed'); } : undefined}
                   onStop={refDate === today && isActiveOn(g, today) ? () => { void closeGoal(g, 'stopped'); } : undefined}
                   onDelete={g.startDate > today ? () => { void deleteGoal(g); } : undefined}
-                  onRecover={goalRecoveryPeriod(g, logs, refDate, today) ? () => restore(g) : undefined}
+                  onRecoverValue={goalRecoveryPeriod(g, refDate, today) ? (value) => restore(g, value) : undefined}
+                  recoveryOpened={isRecoveryOpened(g.timeframe, recoveryLimits.data)}
                   recoveriesLeft={recoveryLimits.data?.[g.timeframe]}
                   recoveryError={restoreGoal.variables?.goalId === g.id ? restoreGoal.error?.message : undefined}
                   busy={savingLog || saveGoals.isPending || restoreGoal.isPending}
