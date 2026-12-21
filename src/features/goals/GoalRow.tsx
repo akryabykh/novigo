@@ -23,7 +23,7 @@ function scheduleLabel(goal: Goal): string {
 const formatProgress = (value: number) => value.toLocaleString('ru-RU', { maximumFractionDigits: 6 });
 const round = (value: number) => Number(value.toPrecision(15));
 
-export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, onStop, onRecover, recoveriesLeft, recoveryError, busy, readOnly, desktop = false }: {
+export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, onStop, onRecoverValue, recoveryOpened, recoveriesLeft, recoveryError, busy, readOnly, desktop = false }: {
   goal: Goal;
   logs: DailyLog[];
   date: string;
@@ -32,7 +32,8 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
   onEdit?: () => void;
   onFinish?: () => void;
   onStop?: () => void;
-  onRecover?: () => Promise<boolean>;
+  onRecoverValue?: (value: number) => Promise<boolean>;
+  recoveryOpened?: boolean;
   recoveriesLeft?: number;
   recoveryError?: string;
   busy?: boolean;
@@ -49,15 +50,19 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
   const maximum = round(goalMaxOnDate(goal, logs, date));
   const progress = goalCardProgress(goal, logs, date);
   const done = current >= goal.target;
-  const writable = !readOnly && !!onSave;
+  const canRecover = !!onRecoverValue && (recoveryOpened || recoveriesLeft !== 0);
+  const writable = (!readOnly && !!onSave) || canRecover;
   const unit = goal.unit ? ` ${goal.unit}` : '';
   const amount = `${formatProgress(current)}/${formatProgress(goal.target)}${unit}`;
-  const setValue = (value: number) => {
-    if (!writable || !canLogOn(goal, date) || !Number.isFinite(value)) return;
+  const setValue = async (value: number) => {
+    if (!writable || !Number.isFinite(value)) return false;
     const next = Math.max(0, Math.min(round(value), maximum));
-    if (next === logged) return;
+    if (next === logged) return true;
+    if (readOnly && onRecoverValue) return onRecoverValue(next);
+    if (!canLogOn(goal, date)) return false;
     if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
     onSave?.(goal.id, next);
+    return true;
   };
   const close = () => setDraft(null);
   const parsedDraft = parseDecimal(draft ?? '');
@@ -98,14 +103,14 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
             <View accessibilityLabel="Цель выполнена" style={{ width: 44, alignItems: 'center' }}>
               <CheckIcon color={color} size={23} />
             </View>
-          ) : writable ? (
+          ) : writable && !readOnly ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`Прибавить прогресс: ${goal.title}`}
               onPress={() => setValue(logged + step)}
               style={({ pressed }) => ({ width: 44, height: 44, borderRadius: radius.full,
                 alignItems: 'center', justifyContent: 'center', backgroundColor: c.accentSoft, opacity: pressed ? 0.7 : 1 })}>
               <PlusIcon color={c.accentStrong} size={22} />
             </Pressable>
-          ) : onRecover ? (
+          ) : onRecoverValue ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`Восстановление цели: ${goal.title}`}
               onPress={() => setDraft(String(logged).replace('.', ','))}
               style={{ width: 44, height: 44, borderRadius: radius.full, alignItems: 'center',
@@ -128,15 +133,12 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
           {writable ? <>
             <Input label={goal.timeframe === 'day' ? 'Значение за день' : 'Вклад этого дня'} value={draft}
               onChangeText={setDraft} keyboardType="decimal-pad" />
-            <Button title="Сохранить отметку" disabled={!Number.isFinite(parsedDraft)}
-              onPress={() => { setValue(draftValue); close(); }} />
+            <Button title={readOnly && !recoveryOpened ? `Исправить период · осталось ${recoveriesLeft ?? '—'}` : "Сохранить отметку"}
+              loading={busy} disabled={busy || !Number.isFinite(parsedDraft)}
+              onPress={async () => { if (await setValue(draftValue)) close(); }} />
           </> : null}
-          {onRecover ? (
-            <Button title={recoveriesLeft === undefined ? "Восстановить цель" : `Восстановить цель · осталось ${recoveriesLeft}`}
-              loading={busy} disabled={busy || recoveriesLeft === 0}
-              onPress={async () => { if (await onRecover()) close(); }} />
-          ) : null}
-          {onRecover && recoveryError ? <Text variant="caption" tone="danger">{recoveryError}</Text> : null}
+          {onRecoverValue && !canRecover ? <Text variant="caption" tone="muted">Лимит восстановлений исчерпан.</Text> : null}
+          {onRecoverValue && recoveryError ? <Text variant="caption" tone="danger">{recoveryError}</Text> : null}
           {onFinish && done ? <Button title="Завершить цель" disabled={busy || draftValue !== logged}
             onPress={() => { close(); onFinish(); }} /> : null}
           {onEdit ? <Button title="Редактировать цель" variant="secondary"

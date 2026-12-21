@@ -76,8 +76,8 @@ export function TaskActions({ task, today = todayISO(), locked = false, saving, 
           {mode === 'menu' ? (
             <>
               {onRecover ? (
-                <Button style={buttonStyle} title={recoveriesLeft === undefined ? 'Восстановить задачу'
-                  : `Восстановить задачу · осталось ${recoveriesLeft}`}
+                <Button style={buttonStyle} title={recoveriesLeft === undefined ? 'Исправить период'
+                  : `${task.timeframe === 'day' ? 'Исправить день' : task.timeframe === 'week' ? 'Исправить неделю' : 'Восстановить задачу'} · осталось ${recoveriesLeft}`}
                   onPress={onRecover} disabled={saving || recoveriesLeft === 0} />
               ) : null}
               {locked ? (

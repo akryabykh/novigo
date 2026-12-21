@@ -13,6 +13,7 @@ import {
   type SaveHorizonInput,
 } from '../core/data';
 import type { DailyLog, Goal, GoalKind, Timeframe } from '../core/domain';
+import type { LogInput } from './calendar/log-cache';
 import type { RecoveryLimits } from './goals/task-recovery';
 import { qk } from '../core/query';
 import { listRestDays, setRestDay } from '../core/data/rest-days-repo';
@@ -39,39 +40,45 @@ export type GoalUpdate = GoalPatch;
 
 const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-export function useRecoveryLimits(uid: string | undefined, day: string, kind: GoalKind = 'task', enabled = true) {
+export function useRecoveryLimits(uid: string | undefined, day: string) {
   return useQuery({
-    queryKey: [...qk.recoveries(uid ?? 'anon'), kind, day.slice(0, 7)],
-    enabled: !!uid && enabled,
+    queryKey: [...qk.recoveries(uid ?? 'anon'), day],
+    enabled: !!uid,
     refetchOnWindowFocus: true,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc(kind === 'task' ? 'task_recovery_limits' : 'goal_recovery_limits', { p_time_zone: localTimeZone() });
+      const { data, error } = await supabase.rpc('period_recovery_limits', { p_time_zone: localTimeZone() });
       if (error) throw error;
       return data as RecoveryLimits;
     },
   });
 }
 
-export function useRestorePrevious(uid: string | undefined, kind: GoalKind = 'task') {
+export function useRestorePrevious(uid: string | undefined, day: string) {
   const qc = useQueryClient();
   return useMutation({
     networkMode: 'always',
-    mutationFn: async ({ goalId, timeframe, periodStart }: {
+    mutationFn: async ({ goalId, timeframe, periodStart, changes }: {
       goalId: string; timeframe: Timeframe; periodStart: string;
+      changes?: (LogInput & { expectedValue: number })[];
     }) => {
       if (!uid) throw new Error('Войдите в аккаунт');
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new Error('Для восстановления подключитесь к интернету.');
       }
-      const { data, error } = await supabase.rpc(kind === 'task' ? 'restore_previous_task' : 'restore_previous_goal', {
-        [kind === 'task' ? 'p_task_id' : 'p_goal_id']: goalId, p_timeframe: timeframe, p_period_start: periodStart, p_time_zone: localTimeZone(),
-      });
+      const timeZone = localTimeZone();
+      const { data, error } = timeframe === 'month'
+        ? await supabase.rpc('restore_monthly_task', {
+          p_task_id: goalId, p_period_start: periodStart, p_time_zone: timeZone,
+        }) : await supabase.rpc('correct_previous_period', {
+          p_timeframe: timeframe, p_period_start: periodStart, p_changes: changes, p_time_zone: timeZone,
+        });
       if (error) {
         const messages: Record<string, string> = {
           recovery_limit_exhausted: 'Лимит восстановлений исчерпан.',
           recovery_period_closed: 'Этот период уже нельзя восстановить.',
           recovery_task_unavailable: 'Задача была изменена или удалена.',
-          recovery_goal_unavailable: 'Цель недоступна для восстановления.',
+          recovery_goal_unavailable: 'Элемент недоступен для восстановления.',
+          recovery_conflict: 'Данные изменились на другом устройстве. Попробуйте ещё раз.',
         };
         throw new Error(messages[error.message] ?? 'Не удалось выполнить восстановление. Повторите попытку.');
       }
@@ -79,14 +86,18 @@ export function useRestorePrevious(uid: string | undefined, kind: GoalKind = 'ta
     },
     onSuccess: async (limits) => {
       if (!uid) return;
-      qc.setQueryData([...qk.recoveries(uid), kind, limits.monthStart.slice(0, 7)], limits);
+      qc.setQueryData([...qk.recoveries(uid), day], limits);
       await Promise.all([
         qc.invalidateQueries({ queryKey: qk.workspace(uid) }),
         qc.invalidateQueries({ queryKey: qk.medals(uid) }),
         qc.invalidateQueries({ queryKey: qk.recoveries(uid) }),
       ]);
     },
-    onError: () => { if (uid) void qc.invalidateQueries({ queryKey: qk.recoveries(uid) }); },
+    onError: () => {
+      if (!uid) return;
+      void qc.invalidateQueries({ queryKey: qk.recoveries(uid) });
+      void qc.invalidateQueries({ queryKey: qk.workspace(uid) });
+    },
   });
 }
 

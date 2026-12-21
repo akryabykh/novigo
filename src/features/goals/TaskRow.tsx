@@ -23,6 +23,7 @@ export function TaskRow({
   date,
   onToggle,
   onRecover,
+  recovered = false,
   onActions,
   dragHandle,
   readOnly,
@@ -33,6 +34,7 @@ export function TaskRow({
   date: string;
   onToggle: (changes: LogInput[]) => void;
   onRecover?: () => void;
+  recovered?: boolean;
   dragHandle?: React.ReactNode;
   onActions?: (anchor?: TaskActionAnchor) => void;
   desktop?: boolean;
@@ -47,7 +49,7 @@ export function TaskRow({
 
   const toggle = () => {
     if (readOnly) { onRecover?.(); return; }
-    if (!canLogOn(task, date)) return;
+    if (!recovered && !canLogOn(task, date)) return;
     if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
     onToggle(taskLogChanges(task, logs, date));
   };
