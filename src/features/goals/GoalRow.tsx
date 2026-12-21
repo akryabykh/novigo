@@ -23,7 +23,7 @@ function scheduleLabel(goal: Goal): string {
 const formatProgress = (value: number) => value.toLocaleString('ru-RU', { maximumFractionDigits: 6 });
 const round = (value: number) => Number(value.toPrecision(15));
 
-export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, onStop, busy, readOnly, desktop = false }: {
+export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, onStop, onRecover, recoveriesLeft, recoveryError, busy, readOnly, desktop = false }: {
   goal: Goal;
   logs: DailyLog[];
   date: string;
@@ -32,6 +32,9 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
   onEdit?: () => void;
   onFinish?: () => void;
   onStop?: () => void;
+  onRecover?: () => Promise<boolean>;
+  recoveriesLeft?: number;
+  recoveryError?: string;
   busy?: boolean;
   desktop?: boolean;
   readOnly?: boolean;
@@ -102,6 +105,13 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
                 alignItems: 'center', justifyContent: 'center', backgroundColor: c.accentSoft, opacity: pressed ? 0.7 : 1 })}>
               <PlusIcon color={c.accentStrong} size={22} />
             </Pressable>
+          ) : onRecover ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Восстановление цели: ${goal.title}`}
+              onPress={() => setDraft(String(logged).replace('.', ','))}
+              style={{ width: 44, height: 44, borderRadius: radius.full, alignItems: 'center',
+                justifyContent: 'center', backgroundColor: c.accentSoft }}>
+              <Text variant="heading" tone="accent">↺</Text>
+            </Pressable>
           ) : null}
         </View>
       </Card>
@@ -121,6 +131,12 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
             <Button title="Сохранить отметку" disabled={!Number.isFinite(parsedDraft)}
               onPress={() => { setValue(draftValue); close(); }} />
           </> : null}
+          {onRecover ? (
+            <Button title={recoveriesLeft === undefined ? "Восстановить цель" : `Восстановить цель · осталось ${recoveriesLeft}`}
+              loading={busy} disabled={busy || recoveriesLeft === 0}
+              onPress={async () => { if (await onRecover()) close(); }} />
+          ) : null}
+          {onRecover && recoveryError ? <Text variant="caption" tone="danger">{recoveryError}</Text> : null}
           {onFinish && done ? <Button title="Завершить цель" disabled={busy || draftValue !== logged}
             onPress={() => { close(); onFinish(); }} /> : null}
           {onEdit ? <Button title="Редактировать цель" variant="secondary"

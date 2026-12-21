@@ -14,9 +14,10 @@ import {
 import { useAuth } from '../auth/auth-provider';
 import type { Calendar } from '../calendar/useCalendar';
 import { useOptimisticLog } from '../calendar/useOptimisticLog';
+import { goalRecoveryPeriod } from '../goals/task-recovery';
 import { GoalRow } from '../goals/GoalRow';
 import { HorizonEditor, type SavePayload } from '../goals/HorizonEditor';
-import { useSaveGoals, useWorkspace, type GoalUpdate } from '../queries';
+import { useSaveGoals, useWorkspace, useRestorePrevious, useRecoveryLimits, type GoalUpdate } from '../queries';
 import { Button, EmptyState, GearIcon, PlusIcon, ProgressBar, Skeleton, Text } from '../../ui/components';
 import { BottomSheet } from '../../ui/components/BottomSheet';
 import { confirmAction } from '../../ui/confirm';
@@ -39,6 +40,8 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
   const { data: ws, isLoading, isError, refetch, isRefetching } = useWorkspace(uid);
   const { logValue, isSaving: savingLog, saveError, clearSaveError } = useOptimisticLog(uid);
   const saveGoals = useSaveGoals(uid, 'goal', scope, refDate);
+  const restoreGoal = useRestorePrevious(uid, 'goal');
+  const recoveryLimits = useRecoveryLimits(uid, today, 'goal');
 
   const [editing, setEditing] = useState(false);
   const [addNew, setAddNew] = useState(false);
@@ -106,6 +109,20 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
     // redistribute weight ONLY among goals active in the same period (item 7)
     const siblings = goalsForScope(activeGoals, goal.timeframe, refDate).filter((x) => x.id !== goal.id);
     saveGoals.mutate({ updates: redistribute(siblings, goal.weight), creates: [], deletes: [goal.id] });
+  };
+
+  const restore = async (goal: Goal) => {
+    if (restoreGoal.isPending) return false;
+    const period = goalRecoveryPeriod(goal, logs, refDate, today);
+    if (!period || recoveryLimits.data?.[goal.timeframe] === 0) return false;
+    if (!await confirmAction(`Восстановить «${goal.title}»? Норма за этот период будет выполнена за одно восстановление.`,
+      { title: 'Восстановить цель', confirmLabel: 'Восстановить' })) return false;
+    try {
+      await restoreGoal.mutateAsync({ goalId: goal.id, timeframe: goal.timeframe, periodStart: period.start });
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const closeGoal = async (goal: Goal, reason: GoalCloseReason) => {
@@ -226,7 +243,10 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
                   onFinish={g.mode === 'cumulative' && refDate === today ? () => { void closeGoal(g, 'completed'); } : undefined}
                   onStop={refDate === today && isActiveOn(g, today) ? () => { void closeGoal(g, 'stopped'); } : undefined}
                   onDelete={g.startDate > today ? () => { void deleteGoal(g); } : undefined}
-                  busy={savingLog || saveGoals.isPending}
+                  onRecover={goalRecoveryPeriod(g, logs, refDate, today) ? () => restore(g) : undefined}
+                  recoveriesLeft={recoveryLimits.data?.[g.timeframe]}
+                  recoveryError={restoreGoal.variables?.goalId === g.id ? restoreGoal.error?.message : undefined}
+                  busy={savingLog || saveGoals.isPending || restoreGoal.isPending}
                 />
               ))}
 
@@ -267,7 +287,7 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
   );
   return {
     content, rings, daysWithProgress, isError, refetch, isRefetching,
-    navigationDisabled: editing || saveGoals.isPending,
+    navigationDisabled: editing || saveGoals.isPending || restoreGoal.isPending,
     onSelectScope: (period: typeof scope) => { cal.setScope(period); closeEditor(); },
     saveError: saveGoals.isError && !editing ? 'Не удалось сохранить изменения. Проверь соединение и повтори.' : saveError ? 'Не удалось сохранить отметку. Проверь соединение и повтори.' : null,
     onDismissError: () => { clearSaveError(); saveGoals.reset(); },

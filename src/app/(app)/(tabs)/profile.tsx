@@ -8,7 +8,7 @@ import { nameSchema, passwordSchema } from '../../../core/validation';
 import { useAuth } from '../../../features/auth/auth-provider';
 import { useCalendar } from '../../../features/calendar/useCalendar';
 import { recoveryAllowance } from '../../../features/goals/task-recovery';
-import { useProfile, useUpdateNames, useTaskRecoveryLimits } from '../../../features/queries';
+import { useProfile, useUpdateNames, useRecoveryLimits } from '../../../features/queries';
 import { prepareAvatar } from '../../../features/profile/avatar-image';
 import {
   Button,
@@ -38,7 +38,8 @@ export default function ProfileScreen() {
   const qc = useQueryClient();
   const { data: profile } = useProfile(uid);
   const { today } = useCalendar();
-  const recoveries = useTaskRecoveryLimits(uid, today);
+  const recoveries = useRecoveryLimits(uid, today);
+  const goalRecoveries = useRecoveryLimits(uid, today, 'goal');
   const avatarKey = ['profile-avatar', uid];
   const { data: avatarUrl } = useQuery({ queryKey: avatarKey, enabled: !!uid,
     queryFn: () => getAvatarUrl(uid!), staleTime: 30 * 60 * 1000,
@@ -189,20 +190,25 @@ export default function ProfileScreen() {
         <ProfileAction label="Выйти" separated onPress={() => void signOut()} />
       </Card>
 
-      <Card style={{ gap: spacing.sm }}>
-        <Text variant="heading">Восстановление задач</Text>
-        <Text variant="caption" tone="muted">Осталось в этом месяце</Text>
-        {([{ timeframe: 'day', label: 'За вчера' }, { timeframe: 'week', label: 'За прошлую неделю' },
-          { timeframe: 'month', label: 'За прошлый месяц' }] as const).map(({ timeframe, label }) => (
-          <View key={timeframe} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text variant="label">{label}</Text>
-            <Text variant="label" tone="accent">{recoveries.data?.[timeframe] ?? '—'} / {recoveryAllowance[timeframe]}</Text>
-          </View>
-        ))}
-        {recoveries.isError ? <Button title="Повторить загрузку" variant="ghost" size="md"
-          onPress={() => void recoveries.refetch()} /> : null}
-        <Text variant="caption" tone="muted">Открой прошлый период и нажми на пропущенную задачу. Лимиты обновляются первого числа каждого месяца.</Text>
-      </Card>
+      {[
+        { title: 'Восстановление задач', item: 'задачу', recoveries },
+        { title: 'Восстановление целей', item: 'цель', recoveries: goalRecoveries },
+      ].map(({ title, item, recoveries }) => (
+        <Card key={title} style={{ gap: spacing.sm }}>
+          <Text variant="heading">{title}</Text>
+          <Text variant="caption" tone="muted">Осталось в этом месяце</Text>
+          {([{ timeframe: 'day', label: 'За вчера' }, { timeframe: 'week', label: 'За прошлую неделю' },
+            { timeframe: 'month', label: 'За прошлый месяц' }] as const).map(({ timeframe, label }) => (
+            <View key={timeframe} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text variant="label">{label}</Text>
+              <Text variant="label" tone="accent">{recoveries.data?.[timeframe] ?? '—'} / {recoveryAllowance[timeframe]}</Text>
+            </View>
+          ))}
+          {recoveries.isError ? <Button title="Повторить загрузку" variant="ghost" size="md"
+            onPress={() => void recoveries.refetch()} /> : null}
+          <Text variant="caption" tone="muted">Открой прошлый период и нажми на пропущенную {item}. Лимиты обновляются первого числа каждого месяца.</Text>
+        </Card>
+      ))}
 
       {panel === 'identity' ? (
         <BottomSheet title="Редактировать профиль" onClose={closePanel}>

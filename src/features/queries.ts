@@ -39,46 +39,47 @@ export type GoalUpdate = GoalPatch;
 
 const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-export function useTaskRecoveryLimits(uid: string | undefined, day: string, enabled = true) {
+export function useRecoveryLimits(uid: string | undefined, day: string, kind: GoalKind = 'task', enabled = true) {
   return useQuery({
-    queryKey: [...qk.recoveries(uid ?? 'anon'), day.slice(0, 7)],
+    queryKey: [...qk.recoveries(uid ?? 'anon'), kind, day.slice(0, 7)],
     enabled: !!uid && enabled,
     refetchOnWindowFocus: true,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc('task_recovery_limits', { p_time_zone: localTimeZone() });
+      const { data, error } = await supabase.rpc(kind === 'task' ? 'task_recovery_limits' : 'goal_recovery_limits', { p_time_zone: localTimeZone() });
       if (error) throw error;
       return data as RecoveryLimits;
     },
   });
 }
 
-export function useRestoreTask(uid: string | undefined) {
+export function useRestorePrevious(uid: string | undefined, kind: GoalKind = 'task') {
   const qc = useQueryClient();
   return useMutation({
     networkMode: 'always',
-    mutationFn: async ({ taskId, timeframe, periodStart }: {
-      taskId: string; timeframe: Timeframe; periodStart: string;
+    mutationFn: async ({ goalId, timeframe, periodStart }: {
+      goalId: string; timeframe: Timeframe; periodStart: string;
     }) => {
       if (!uid) throw new Error('Войдите в аккаунт');
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new Error('Для восстановления подключитесь к интернету.');
       }
-      const { data, error } = await supabase.rpc('restore_previous_task', {
-        p_task_id: taskId, p_timeframe: timeframe, p_period_start: periodStart, p_time_zone: localTimeZone(),
+      const { data, error } = await supabase.rpc(kind === 'task' ? 'restore_previous_task' : 'restore_previous_goal', {
+        [kind === 'task' ? 'p_task_id' : 'p_goal_id']: goalId, p_timeframe: timeframe, p_period_start: periodStart, p_time_zone: localTimeZone(),
       });
       if (error) {
         const messages: Record<string, string> = {
           recovery_limit_exhausted: 'Лимит восстановлений исчерпан.',
           recovery_period_closed: 'Этот период уже нельзя восстановить.',
           recovery_task_unavailable: 'Задача была изменена или удалена.',
+          recovery_goal_unavailable: 'Цель недоступна для восстановления.',
         };
-        throw new Error(messages[error.message] ?? 'Не удалось восстановить задачу. Повторите попытку.');
+        throw new Error(messages[error.message] ?? 'Не удалось выполнить восстановление. Повторите попытку.');
       }
       return data as RecoveryLimits;
     },
     onSuccess: async (limits) => {
       if (!uid) return;
-      qc.setQueryData([...qk.recoveries(uid), limits.monthStart.slice(0, 7)], limits);
+      qc.setQueryData([...qk.recoveries(uid), kind, limits.monthStart.slice(0, 7)], limits);
       await Promise.all([
         qc.invalidateQueries({ queryKey: qk.workspace(uid) }),
         qc.invalidateQueries({ queryKey: qk.medals(uid) }),
