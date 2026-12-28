@@ -72,7 +72,7 @@ export function OfflineStatus({ uid }: { uid: string | undefined }) {
   };
   const title = state.conflict
     ? state.conflictType === 'rest'
-      ? 'Не удалось сохранить выходной: день уже закрыт или на нём есть задачи'
+      ? state.error ?? 'Не удалось сохранить выходной. Проверь дату и дневные задачи.'
       : 'Есть разные изменения на двух устройствах'
     : state.error ? state.error
     : !online ? `Без сети · ${state.pending ? `ожидают отправки: ${state.pending}` : 'данные на устройстве'}`

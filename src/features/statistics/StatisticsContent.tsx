@@ -78,7 +78,7 @@ export function StatisticsContent({ section, onSectionChange, desktop = false }:
     <TaskStatistics results={medals.data ?? []} today={today} first={first} goals={goals} logs={logs} />
   );
   const habits = <HabitStatistics firstGoal={firstGoal} today={today} first={first}
-    goals={goals} logs={logs} desktop={desktop} />;
+    goals={goals} logs={logs} desktop={desktop} restDays={workspace.data?.restDays} />;
   const rangeControl = <SegmentedControl segments={RANGES} value={range} onChange={setRange} />;
 
   return (
@@ -199,14 +199,15 @@ function Achievements({ entries }: { entries: { title: string; detail: string; e
   </Card>;
 }
 
-function HabitStatistics({ today, first, goals, logs, firstGoal, desktop }: { today: string; first: string; goals: Goal[]; logs: DailyLog[]; firstGoal: boolean; desktop: boolean }) {
+function HabitStatistics({ today, first, goals, logs, firstGoal, desktop, restDays }: { restDays?: string[]; today: string; first: string; goals: Goal[]; logs: DailyLog[]; firstGoal: boolean; desktop: boolean }) {
   const c = useColors();
   const [goalId, setGoalId] = useState<string>();
   const [comparison, setComparison] = useState<string[]>([]);
   const [weekOffset, setWeekOffset] = useState(0);
   const [details, setDetails] = useState(false);
   const habits = useMemo(() => goals.filter((goal) => goal.kind === 'goal' && goal.startDate <= today), [goals, today]);
-  const history = useMemo(() => habitHistory(habits, logs, today), [habits, logs, today]);
+  const daysOff = useMemo(() => new Set(restDays), [restDays]);
+  const history = useMemo(() => habitHistory(habits, logs, today, daysOff), [habits, logs, today, daysOff]);
   const focus = habits.find((goal) => goal.id === goalId);
   const all = [...history.values()].flat();
   const selected = focus ? history.get(focus.id) ?? [] : all;
@@ -281,7 +282,7 @@ function HabitStatistics({ today, first, goals, logs, firstGoal, desktop }: { to
           accessibilityState={{ disabled: !weekOffset }} onPress={() => setWeekOffset((n) => n + 1)}
           style={{ padding: spacing.sm }}><Text variant="heading" tone={weekOffset ? 'accent' : 'faint'}>›</Text></Pressable>
       </View>
-      <WeekTable goals={displayed} logs={logs} week={week} today={today} />
+      <WeekTable goals={displayed} logs={logs} week={week} today={today} restDays={daysOff} />
 
       <Text variant="heading">Динамика</Text>
       {habits.length > 1 ? (
@@ -324,7 +325,7 @@ function HabitStatistics({ today, first, goals, logs, firstGoal, desktop }: { to
   );
 }
 
-function WeekTable({ goals, logs, week, today }: { goals: Goal[]; logs: DailyLog[]; week: string; today: string }) {
+function WeekTable({ goals, logs, week, today, restDays }: { restDays: ReadonlySet<string>; goals: Goal[]; logs: DailyLog[]; week: string; today: string }) {
   const c = useColors();
   const dates = enumerateDates(startOfWeek(week), endOfWeek(week));
   const entries = new Map(logs.map((log) => [`${log.goalId}:${log.date}`, log.value]));
@@ -336,14 +337,15 @@ function WeekTable({ goals, logs, week, today }: { goals: Goal[]; logs: DailyLog
     {goals.map((goal) => <View key={goal.id} style={{ flexDirection: 'row', gap: 3, alignItems: 'center' }}>
       <Text variant="caption" numberOfLines={1} style={{ flex: 3 }}>{goal.emoji || '🎯'} {goal.title}</Text>
       {dates.map((date) => {
-        const scheduled = isActiveOn(goal, date) && isHabitScheduledOn(goal, date);
+        const off = goal.timeframe === 'day' && restDays.has(date);
+        const scheduled = !off && isActiveOn(goal, date) && isHabitScheduledOn(goal, date);
         const planned = date <= today && scheduled;
         const active = enumerateDates(periodRange(goal.timeframe, date).start, date);
         const total = Number(active.reduce((sum, day) => sum + (entries.get(`${goal.id}:${day}`) ?? 0), 0).toPrecision(15));
         const progress = !planned ? 0 : goal.mode === 'cumulative'
           ? goalCardProgress(goal, logs, date) : Math.min(1, total / goal.target);
         return <View key={date} style={{ flex: 1, alignItems: 'center' }}
-          accessible accessibilityLabel={`${goal.title}, ${shortDate(date)}, ${planned ? pct(progress) : scheduled ? 'запланировано' : 'вне расписания'}`}>
+          accessible accessibilityLabel={`${goal.title}, ${shortDate(date)}, ${off ? 'выходной' : planned ? pct(progress) : scheduled ? 'запланировано' : 'вне расписания'}`}>
           <View style={{ width: 20, height: 20, borderRadius: radius.full, alignItems: 'center',
             justifyContent: 'center', backgroundColor: !planned ? c.surfaceAlt : progress === 1 ? c.accent : c.accentSoft }}>
             <Text variant="caption" style={{ color: progress === 1 ? c.onAccent : planned ? c.accentStrong : c.textMuted }}>

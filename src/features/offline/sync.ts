@@ -246,10 +246,13 @@ export function synchronize(uid: string, qc: QueryClient): Promise<void> {
       } catch (error) {
         const message = error && typeof error === 'object' && 'message' in error
           ? String(error.message) : String(error);
+        const conflict = message.includes('offline_conflict') || (op.type === 'rest' && message.includes('day_closed'));
         await updateOffline(uid, (record) => [{
           ...record,
-          conflictId: message.includes('offline_conflict') ? op.id : record.conflictId,
-          error: message.includes('offline_conflict') ? null : 'Не удалось синхронизировать. Повторим при соединении.',
+          conflictId: conflict ? op.id : record.conflictId,
+          error: conflict ? op.type === 'rest' ? message.includes('day has tasks')
+            ? 'На эту дату есть дневные задачи. Перенеси их на другой день и попробуй снова.'
+            : 'День уже закрыт. Выбери сегодня или будущую дату.' : null : 'Не удалось синхронизировать. Повторим при соединении.',
         }, undefined]);
         break;
       }

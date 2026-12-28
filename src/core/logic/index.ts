@@ -221,7 +221,8 @@ const avg = (xs: number[]): number => xs.reduce((s, x) => s + x, 0) / xs.length;
 
 // ---------- ПРОГРЕСС ПО ГОРИЗОНТАМ (учитывая период действия цели) ----------
 /** Дневные цели, ДЕЙСТВУЮЩИЕ в этот день, 0..1; null если таких нет. */
-export function dayGoalsOn(goals: Goal[], logs: DailyLog[], date: string): number | null {
+export function dayGoalsOn(goals: Goal[], logs: DailyLog[], date: string, restDays?: ReadonlySet<string>): number | null {
+  if (restDays?.has(date)) return null;
   const active = goals.filter((g) => g.timeframe === 'day' && isActiveOn(g, date) &&
     (isHabitScheduledOn(g, date) || goalOnDate(g, logs, date) > 0));
   return weighted(active, (g) => goalCardProgress(g, logs, date));
@@ -244,10 +245,10 @@ function monthGoalsProgress(goals: Goal[], logs: DailyLog[], mStart: string, mEn
  * Дневная часть — среднее дневных колец ПО ДНЯМ, где реально есть дневные цели
  * (динамический знаменатель): если цели активны только 4 дня из 7 — знаменатель 4.
  */
-export function weekRingFor(goals: Goal[], logs: DailyLog[], weekStart: string): number | null {
+export function weekRingFor(goals: Goal[], logs: DailyLog[], weekStart: string, restDays?: ReadonlySet<string>): number | null {
   const wEnd = addDays(weekStart, WEEK_DAYS - 1);
   const dayRings = enumerateDates(weekStart, wEnd)
-    .map((d) => dayGoalsOn(goals, logs, d))
+    .map((d) => dayGoalsOn(goals, logs, d, restDays))
     .filter((r): r is number => r != null);
   const dayPart = dayRings.length ? avg(dayRings) : null;
   const weekPart = weekGoalsProgress(goals, logs, weekStart, wEnd);
@@ -261,15 +262,15 @@ export interface Rings {
 }
 
 /** Три вложенных кольца для календарной даты refDate. */
-export function computeRings(goals: Goal[], logs: DailyLog[], refDate: string = todayISO()): Rings {
-  const day = dayGoalsOn(goals, logs, refDate) ?? 0;
+export function computeRings(goals: Goal[], logs: DailyLog[], refDate: string = todayISO(), restDays?: ReadonlySet<string>): Rings {
+  const day = dayGoalsOn(goals, logs, refDate, restDays) ?? 0;
 
-  const week = weekRingFor(goals, logs, startOfWeek(refDate)) ?? 0;
+  const week = weekRingFor(goals, logs, startOfWeek(refDate), restDays) ?? 0;
 
   // Месяц завязан на НЕДЕЛИ (80%) + месячные цели (20%). Знаменатель — динамический:
   // среднее по неделям месяца, где есть хоть какие-то дневные/недельные цели.
   const weekRings = weeksOfMonth(refDate)
-    .map((w) => weekRingFor(goals, logs, w))
+    .map((w) => weekRingFor(goals, logs, w, restDays))
     .filter((r): r is number => r != null);
   const weeksPart = weekRings.length ? avg(weekRings) : null;
   const monthPart = monthGoalsProgress(goals, logs, startOfMonth(refDate), endOfMonth(refDate));
@@ -279,7 +280,7 @@ export function computeRings(goals: Goal[], logs: DailyLog[], refDate: string = 
 }
 
 /** Task rings match medal rules: each ring counts only tasks of its own period. */
-export function computeTaskRings(tasks: Goal[], logs: DailyLog[], refDate: string = todayISO()): Rings {
+export function computeTaskRings(tasks: Goal[], logs: DailyLog[], refDate: string = todayISO(), restDays?: ReadonlySet<string>): Rings {
   const progress = (timeframe: Timeframe): number => {
     const scoped = goalsForScope(tasks.filter((task) => task.kind === 'task'), timeframe, refDate);
     if (scoped.length === 0) return 0;

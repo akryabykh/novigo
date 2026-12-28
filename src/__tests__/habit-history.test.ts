@@ -57,3 +57,13 @@ test('stopping a recurring goal preserves prior periods and ends its schedule', 
     ['2026-12-01', 'done'], ['2026-12-02', 'missed'], ['2026-12-03', 'stopped'],
   ]);
 });
+
+test('a shared rest day preserves daily streaks and excludes the day from progress', () => {
+  const goal = mkGoal({ id: 'g', timeframe: 'day', target: 1, startDate: '2026-11-30', endDate: '2026-12-02' });
+  const logs = [log('g', '2026-11-30', 1), log('g', '2026-12-02', 1)];
+  const rest = new Set(['2026-12-01']);
+  const history = habitHistory([goal], logs, '2026-12-02', rest).get(goal.id)!;
+  expect(habitStreak(history, '2026-12-02')).toEqual({ current: 2, best: 2 });
+  expect(summarizeHabits(history)).toMatchObject({ total: 2, progress: 1, missed: 0 });
+  expect(computeRings([goal], logs, '2026-12-02', rest).week).toBeCloseTo(0.6);
+});

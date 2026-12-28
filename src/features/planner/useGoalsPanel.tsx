@@ -17,8 +17,8 @@ import { useOptimisticLog } from '../calendar/useOptimisticLog';
 import { goalRecoveryPeriod, isRecoveryOpened } from '../goals/task-recovery';
 import { GoalRow } from '../goals/GoalRow';
 import { HorizonEditor, type SavePayload } from '../goals/HorizonEditor';
-import { useSaveGoals, useWorkspace, useRestorePrevious, useRecoveryLimits, type GoalUpdate } from '../queries';
-import { Button, EmptyState, GearIcon, PlusIcon, ProgressBar, Skeleton, Text } from '../../ui/components';
+import { useSetRestDay, useSaveGoals, useWorkspace, useRestorePrevious, useRecoveryLimits, type GoalUpdate } from '../queries';
+import { Button, Card, EmptyState, GearIcon, PlusIcon, ProgressBar, Skeleton, Text } from '../../ui/components';
 import { BottomSheet } from '../../ui/components/BottomSheet';
 import { confirmAction } from '../../ui/confirm';
 import { radius, spacing, timeframeColor, timeframeLabel } from '../../ui/theme';
@@ -54,7 +54,12 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
   const goals = useMemo(() => (ws ? ws.goals.filter((g) => g.kind !== 'task') : []), [ws]);
   const goalIds = useMemo(() => new Set(goals.map((g) => g.id)), [goals]);
 
-  const rings = useMemo(() => computeRings(goals, logs, refDate), [goals, logs, refDate]);
+  const restDays = useMemo(() => new Set(ws?.restDays), [ws?.restDays]);
+  const restDay = useSetRestDay(uid);
+  const isRestDay = scope === 'day' && restDays.has(refDate);
+  const canRest = scope === 'day' && refDate >= today && !goalsForScope(
+    ws?.goals.filter((g) => g.kind === 'task') ?? [], 'day', refDate).length;
+  const rings = useMemo(() => computeRings(goals, logs, refDate, restDays), [goals, logs, refDate, restDays]);
   const daysWithProgress = useMemo(() => {
     const s = new Set<string>();
     for (const l of logs) if (l.value > 0 && goalIds.has(l.goalId)) s.add(l.date);
@@ -65,7 +70,7 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
   const archivedGoals = goals.filter((goal) => goal.closedOn)
     .sort((a, b) => b.closedOn!.localeCompare(a.closedOn!));
   const selectedGoals = goalsForScope(activeGoals, scope, refDate);
-  const visibleGoals = selectedGoals.filter((goal) =>
+  const visibleGoals = isRestDay ? [] : selectedGoals.filter((goal) =>
     isHabitScheduledOn(goal, refDate) || goalCurrent(goal, logs, refDate) > 0);
   // completed goals sink to the bottom (stable within groups)
   const orderedGoals = visibleGoals.sort((a, b) => {
@@ -175,7 +180,7 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
             <Text variant="heading" style={{ flex: 1 }}>
               Цели · {timeframeLabel[scope].toLowerCase()}
             </Text>
-            {(desktop || hasAnyGoals) ? (
+            {!isRestDay && (desktop || hasAnyGoals) ? (
               <>
                 {hasAnyGoals ? <Pressable
                   onPress={() => openEdit()}
@@ -217,7 +222,15 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
             ) : null}
           </View>
 
-          {desktop || visibleGoals.length > 0 ? (
+          {isRestDay ? <Card style={{ gap: spacing.sm }}>
+            <Text variant="heading">🌿 Выходной</Text>
+            <Text variant="caption" tone="muted">Дневные цели пропущены без потери серии и прогресса.</Text>
+          </Card> : null}
+          {!desktop && canRest ? <Button title={isRestDay ? 'Отменить выходной' : 'Сделать выходным'}
+            variant="secondary" size="md" loading={restDay.isPending}
+            onPress={() => restDay.mutate({ day: refDate, enabled: !isRestDay })} /> : null}
+          {restDay.isError ? <Text tone="danger">{restDay.error.message}</Text> : null}
+          {!isRestDay && (desktop || visibleGoals.length > 0) ? (
             <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'center' }}>
               <Text variant="caption" tone="muted">Выполнено {completed} из {visibleGoals.length}</Text>
               <View style={{ flex: 1 }}>
@@ -227,7 +240,7 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
             </View>
           ) : null}
 
-          {!hasAnyGoals ? (
+          {isRestDay ? null : !hasAnyGoals ? (
             <EmptyState
               emoji="🎯"
               title="Первая цель"
@@ -294,8 +307,8 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
     </>
   );
   return {
-    content, rings, daysWithProgress, isError, refetch, isRefetching,
-    navigationDisabled: editing || saveGoals.isPending || restoreGoal.isPending,
+    content, rings, daysWithProgress, restDays, emptyRings: { day: restDays.has(refDate), week: false, month: false }, isError, refetch, isRefetching,
+    navigationDisabled: restDay.isPending || editing || saveGoals.isPending || restoreGoal.isPending,
     onSelectScope: (period: typeof scope) => { cal.setScope(period); closeEditor(); },
     saveError: saveGoals.isError && !editing ? 'Не удалось сохранить изменения. Проверь соединение и повтори.' : saveError ? 'Не удалось сохранить отметку. Проверь соединение и повтори.' : null,
     onDismissError: () => { clearSaveError(); saveGoals.reset(); },
