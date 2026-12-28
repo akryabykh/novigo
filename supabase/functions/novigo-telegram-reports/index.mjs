@@ -89,7 +89,8 @@ export function handler(env, request = fetch, now = () => new Date()) {
       });
       logs.push(...entries.map((row) => ({ goalId: row.goal_id, date: row.date, value: Number(row.value) })));
     }
-    return { goals, logs };
+    const days = await readPages('rest_days', { select: 'day', user_id: `eq.${ownerId}`, day: `lte.${through}` });
+    return { goals, logs, restDays: new Set(days.map((row) => row.day)) };
   }
 
   async function sendReport(chatId, text, page = 'statistics') {
@@ -170,8 +171,8 @@ export function handler(env, request = fetch, now = () => new Date()) {
 
       const due = dueReports(date);
       if (mode === 'details') {
-        const { goals, logs } = await workspace(ownerId, due[0].end);
-        const result = await sendReport(chatId, reportText(due[0], goals, logs));
+        const { goals, logs, restDays } = await workspace(ownerId, due[0].end);
+        const result = await sendReport(chatId, reportText(due[0], goals, logs, restDays));
         return Response.json({ status: result.ok ? 'sent' : 'failed' });
       }
       const includePlan = mode === 'scheduled' && hour >= 8;
@@ -189,7 +190,7 @@ export function handler(env, request = fetch, now = () => new Date()) {
       for (const period of periods) {
         const text = period.kind === 'plan'
           ? planText(date, data.goals, data.logs)
-          : reportText(period, data.goals, data.logs);
+          : reportText(period, data.goals, data.logs, data.restDays);
         outcomes.push({ kind: period.kind, status: await deliver(ownerId, chatId, period, text) });
       }
       return Response.json({ outcomes });

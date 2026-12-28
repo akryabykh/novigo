@@ -278,7 +278,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
           {scope === 'day' && selectedTasks.length === 0 && refDate >= today ? (
             isRestDay ? <Card style={{ gap: spacing.sm }}>
               <Text variant="heading">🌿 Выходной</Text>
-              <Text variant="caption" tone="muted">День не прибавит медаль, но сохранит серию.</Text>
+              <Text variant="caption" tone="muted">Выходной для задач и дневных целей. Серии сохранятся.</Text>
               <Button title="Отменить выходной" variant="secondary" size="md" loading={restDay.isPending}
                 onPress={() => restDay.mutate({ day: refDate, enabled: false })} />
             </Card> : <Button title="Сделать выходным" variant="secondary" size="md" fullWidth={!desktop}

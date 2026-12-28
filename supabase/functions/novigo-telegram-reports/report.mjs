@@ -27,7 +27,7 @@ function heading({ kind, start, end }) {
   return `📊 Итоги месяца · ${monthFormat.format(new Date(end))} ${end.slice(0, 4)}`;
 }
 
-export function reportText(report, goals, logs) {
+export function reportText(report, goals, logs, restDays = new Set()) {
   const { kind, start, end } = report;
   const horizons = TIMEFRAMES.slice(0, TIMEFRAMES.indexOf(kind) + 1);
   const lines = [heading(report), ''];
@@ -46,9 +46,10 @@ export function reportText(report, goals, logs) {
   }
   if (lines.length === 2) lines.push('Задачи · ничего не запланировано');
 
+  if (kind === 'day' && restDays.has(end)) return [...lines, '🌿 Выходной для задач и целей'].join('\n');
   const personalGoals = goals.filter((goal) => goal.kind === 'goal');
   if (personalGoals.some((goal) => horizons.includes(goal.timeframe) && overlaps(goal, start, end))) {
-    const ratings = computeRings(personalGoals, logs, end);
+    const ratings = computeRings(personalGoals, logs, end, restDays);
     lines.push(`Прогресс целей · ${Math.round(ratings[kind] * 100)}%`);
     const closed = personalGoals.filter((goal) => goal.closeReason === 'completed' && goal.closedOn &&
       goal.closedOn >= start && goal.closedOn <= end).length;

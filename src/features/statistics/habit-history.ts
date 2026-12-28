@@ -9,7 +9,7 @@ export interface HabitPeriod {
   status: 'done' | 'partial' | 'missed' | 'open' | 'stopped' | 'ready';
 }
 
-export function habitHistory(goals: Goal[], logs: DailyLog[], today: string) {
+export function habitHistory(goals: Goal[], logs: DailyLog[], today: string, restDays?: ReadonlySet<string>) {
   const byId = new Map(goals.map((goal) => [goal.id, goal]));
   const values = new Map<string, Map<string, number>>();
   for (const log of logs) {
@@ -38,7 +38,7 @@ export function habitHistory(goals: Goal[], logs: DailyLog[], today: string) {
     }
     for (let cursor = goal.startDate; cursor <= through;) {
       const { start, end } = periodRange(goal.timeframe, cursor);
-      if (isHabitScheduledOn(goal, start)) {
+      if (isHabitScheduledOn(goal, start) && !(goal.timeframe === 'day' && restDays?.has(start))) {
         const value = Number((values.get(goal.id)?.get(start) ?? 0).toPrecision(15));
         const progress = Math.min(1, value / goal.target);
         const lastActive = last && last < end ? last : end;

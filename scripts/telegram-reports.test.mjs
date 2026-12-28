@@ -118,6 +118,10 @@ function fakeServices({ updates = [startMessage('owner', 43)], sendResult } = {}
       }
       return Response.json([...claims].map(([kind]) => ({ kind, period_end: deliveryDates.get(kind) })));
     }
+    if (resource === 'rest_days') {
+      assert.equal(url.searchParams.get('user_id'), `eq.${ownerId}`);
+      return Response.json([]);
+    }
     assert.equal(resource, 'goals');
     assert.equal(url.searchParams.get('user_id'), `eq.${ownerId}`);
     assert.ok([`lte.${previous}`, `lte.${today}`].includes(url.searchParams.get('start_date')));

@@ -25,8 +25,8 @@ export function DaySummary({ date, goals, logs, restDay, desktop = false }: {
       alignItems: desktop ? 'center' : 'stretch', borderRadius: radius.md, backgroundColor: c.surfaceAlt }}>
       <Text variant="label">{desktop ? 'Сегодня' : 'Итог дня'}</Text>
       <Text variant="caption" tone="muted">
-        {desktop ? `Задачи ${done(tasks)} из ${tasks.length} · Цели ${done(habits)} из ${habits.length}` :
-          `Цели ${done(habits)}/${habits.length} · Задачи ${done(tasks)}/${tasks.length}`}{restDay ? ' · Выходной' : ''}
+        {restDay ? 'Выходной для задач и целей' : desktop ? `Задачи ${done(tasks)} из ${tasks.length} · Цели ${done(habits)} из ${habits.length}` :
+          `Цели ${done(habits)}/${habits.length} · Задачи ${done(tasks)}/${tasks.length}`}
       </Text>
     </View>
   );
