@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { canLogOn, computeRings, goalCurrent, goalMaxOnDate } from '../core/logic';
+import { canLogOn, computeRings, computeStreaks, failedLog, goalCurrent, goalMaxOnDate } from '../core/logic';
 import { dailySeries } from '../features/statistics/logic';
 import { habitHistory, habitStreak, summarizeHabits } from '../features/statistics/habit-history';
 import { log, mkGoal } from './fixtures';
@@ -66,4 +66,20 @@ test('a shared rest day preserves daily streaks and excludes the day from progre
   expect(habitStreak(history, '2026-12-02')).toEqual({ current: 2, best: 2 });
   expect(summarizeHabits(history)).toMatchObject({ total: 2, progress: 1, missed: 0 });
   expect(computeRings([goal], logs, '2026-12-02', rest).week).toBeCloseTo(0.6);
+});
+
+test('explicit failure preserves partial progress, is reversible and stays in its own week', () => {
+  const goal = mkGoal({ timeframe: 'week', startDate: '2026-11-30', target: 2 });
+  const partial = log(goal.id, '2026-12-01', 1);
+  const failed = { ...partial, failed: true };
+  expect(failedLog(goal, [failed], '2026-12-06')).toBe(failed);
+  expect(failedLog(goal, [failed], '2026-12-07')).toBeUndefined();
+  expect(habitHistory([goal], [failed], '2026-12-02').get(goal.id)).toMatchObject([{ progress: 0.5, status: 'missed' }]);
+  expect(habitHistory([goal], [partial], '2026-12-02').get(goal.id)).toMatchObject([{ progress: 0.5, status: 'partial' }]);
+});
+
+test('rest days neither break nor extend a streak even with progress before the pause', () => {
+  const dates = ['2026-12-01', '2026-12-02', '2026-12-03'];
+  expect(computeStreaks(dates, '2026-12-04', new Set(['2026-12-02', '2026-12-04'])))
+    .toEqual({ current: 2, best: 2 });
 });

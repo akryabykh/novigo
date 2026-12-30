@@ -36,6 +36,7 @@ function DesktopPlanner() {
       desktop
       daysWithProgress={new Set([...tasks.daysWithProgress, ...goals.daysWithProgress])}
       restDays={tasks.restDays}
+      restControl={tasks.restControl}
       navigationDisabled={tasks.navigationDisabled || goals.navigationDisabled}
       onSelectScope={cal.setScope}
       isError={tasks.isError || goals.isError}

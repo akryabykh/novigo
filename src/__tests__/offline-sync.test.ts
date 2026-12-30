@@ -30,6 +30,69 @@ describe('phone offline queue', () => {
     jest.mocked(listGoalsByUser).mockReset();
     jest.mocked(listLogsByGoals).mockReset();
   });
+  test('reconnect sends a burst in order with the original receipt IDs', async () => {
+    const account = 'burst';
+    const qc = new QueryClient();
+    const date = todayISO();
+    qc.setQueryData(qk.workspace(account), { goals: [old], logs: [] });
+    for (const value of [1, 2, 3]) {
+      await queueLogs(account, [{ goalId: old.id, date, value, expectedValue: value - 1 }], qc);
+    }
+    const { operations } = await readOffline(account);
+    expect(new Set(operations.map((op) => op.id)).size).toBe(3);
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+    jest.mocked(supabase.rpc).mockResolvedValue({ data: null, error: null } as never);
+    await synchronize(account, qc);
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
+    expect(supabase.rpc).toHaveBeenCalledWith('apply_log_batch', { p_operations: operations });
+    expect(await readOffline(account)).toMatchObject({ operations: [], workspace: { logs: [{ value: 3 }] } });
+    expect(listGoalsByUser).not.toHaveBeenCalled();
+  });
+
+  test('a batch conflict saves earlier changes and keeps the rest for resolution', async () => {
+    const account = 'batch-conflict';
+    const qc = new QueryClient();
+    const date = todayISO();
+    qc.setQueryData(qk.workspace(account), { goals: [old], logs: [] });
+    for (const value of [1, 2, 3]) {
+      await queueLogs(account, [{ goalId: old.id, date, value, expectedValue: value - 1 }], qc);
+    }
+    const { operations } = await readOffline(account);
+    const conflict = { data: null, error: { message: 'offline_conflict' } } as never;
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+    jest.mocked(supabase.rpc).mockResolvedValueOnce(conflict)
+      .mockResolvedValueOnce({ data: null, error: null } as never).mockResolvedValueOnce(conflict);
+    await synchronize(account, qc);
+    expect(jest.mocked(supabase.rpc).mock.calls.map(([name]) => name))
+      .toEqual(['apply_log_batch', 'apply_offline_logs', 'apply_offline_logs']);
+    expect(await readOffline(account)).toMatchObject({
+      conflictId: operations[1].id, operations: operations.slice(1), workspace: { logs: [{ value: 1 }] },
+    });
+  });
+
+  test('a slow read cannot undo a newer acknowledged mark', async () => {
+    const account = 'slow-read';
+    const qc = new QueryClient();
+    qc.setQueryData(qk.workspace(account), { goals: [old], logs: [] });
+    let started!: () => void;
+    const reading = new Promise<void>((resolve) => { started = resolve; });
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => { release = resolve; });
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+    jest.mocked(supabase.rpc).mockResolvedValue({ data: null, error: null } as never);
+    jest.mocked(supabase.from).mockReturnValue({ select: () => ({ eq: async () => ({ data: [], error: null }) }) } as never);
+    jest.mocked(listGoalsByUser).mockResolvedValue([old]);
+    jest.mocked(listLogsByGoals).mockImplementationOnce(async () => { started(); await wait; return []; });
+    const load = loadOfflineWorkspace(account, qc);
+    await reading;
+    const mark = { goalId: old.id, date: todayISO(), value: 0, failed: true };
+    await queueLogs(account, [{ ...mark, expectedValue: 0 }], qc);
+    await synchronize(account, qc);
+    release();
+    expect((await load).logs).toEqual([mark]);
+    expect(await readOffline(account)).toMatchObject({ operations: [], workspace: { logs: [mark] } });
+  });
+
   test('offline task and goal marks survive a reload and synchronize on reconnect', async () => {
     const markUid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const date = todayISO();

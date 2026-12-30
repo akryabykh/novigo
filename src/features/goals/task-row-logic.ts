@@ -1,7 +1,7 @@
 // Pure logic behind TaskRow — extracted so it's unit-testable without rendering.
 import type { DailyLog, Goal, Timeframe } from '../../core/domain';
 import type { SaveHorizonInput } from '../../core/data';
-import { equalWeights, goalCurrent, goalMaxOnDate, goalsForScope, isActiveOn, periodRange } from '../../core/logic';
+import { addDays, equalWeights, goalCurrent, goalMaxOnDate, goalsForScope, isActiveOn, periodRange } from '../../core/logic';
 import type { LogInput } from '../calendar/log-cache';
 
 export function isTaskDone(task: Goal, logs: DailyLog[], date: string): boolean {
@@ -59,4 +59,20 @@ export function createTaskInPeriod(
 export function handleActionPress(e: { stopPropagation?: () => void }, onActions?: () => void): void {
   e.stopPropagation?.();
   onActions?.();
+}
+
+export function taskGroups(tasks: Goal[], today: string, range: '7' | '30' | 'all', query: string) {
+  const needle = query.trim().toLocaleLowerCase('ru');
+  const through = range === 'all' ? null : addDays(today, Number(range) - 1);
+  const groups = new Map<string, Goal[]>();
+  for (const task of tasks) {
+    if (task.kind !== 'task' || !task.title.toLocaleLowerCase('ru').includes(needle)) continue;
+    const { start, end } = periodRange(task.timeframe, task.startDate);
+    if (through && (end < today || start > through)) continue;
+    const key = start + task.timeframe;
+    const group = groups.get(key) ?? [];
+    group.push(task);
+    groups.set(key, group);
+  }
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, group]) => group);
 }

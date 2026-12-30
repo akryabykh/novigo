@@ -3,11 +3,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { subscribeToWorkspace } from '../features/realtime/workspace-realtime';
 
+type Change = { new: Record<string, unknown> };
 function device() {
-  const handlers = new Map<string, () => void>();
+  const handlers = new Map<string, (payload?: Change) => void>();
   let status: (value: string) => void = () => {};
   const channel = {
-    on: jest.fn((_type: string, filter: { table: string; event: string }, callback: () => void) => {
+    on: jest.fn((_type: string, filter: { table: string; event: string }, callback: (payload?: Change) => void) => {
       handlers.set(`${filter.table}:${filter.event}`, callback);
     }),
     subscribe: jest.fn((callback: typeof status) => { status = callback; }),
@@ -16,7 +17,7 @@ function device() {
   return {
     client, channel,
     connect: () => status('SUBSCRIBED'),
-    emit: (name: string) => handlers.get(name)?.(),
+    emit: (name: string, payload?: Change) => handlers.get(name)?.(payload),
   };
 }
 
@@ -63,6 +64,27 @@ test('devices refresh on changes and catch up after a websocket reconnect', () =
     jest.runOnlyPendingTimers();
     expect(changes).toEqual([0, 1, 2]);
     expect(second.client.removeChannel).toHaveBeenCalledWith(second.channel);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('live log updates reach the second screen without a full refresh and stop after sign out', () => {
+  jest.useFakeTimers();
+  try {
+    const second = device();
+    const refresh = jest.fn();
+    const receive = jest.fn();
+    const stop = subscribeToWorkspace(second.client as unknown as SupabaseClient, 'owner', refresh, receive);
+    const row = { goal_id: 'g', date: '2026-12-29', value: 0, failed: true };
+    second.emit('daily_logs:INSERT', { new: row });
+    second.emit('daily_logs:UPDATE', { new: { ...row, failed: false } });
+    jest.runOnlyPendingTimers();
+    expect(receive.mock.calls).toEqual([[row], [{ ...row, failed: false }]]);
+    expect(refresh).not.toHaveBeenCalled();
+    stop();
+    second.emit('daily_logs:UPDATE', { new: row });
+    expect(receive).toHaveBeenCalledTimes(2);
   } finally {
     jest.useRealTimers();
   }

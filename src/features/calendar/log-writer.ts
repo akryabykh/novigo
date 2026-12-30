@@ -22,6 +22,7 @@ export class LogWriter {
     private uid: string,
     private write: Write,
     private onSaved: () => void,
+    private refreshAfterWrite = true,
   ) {}
 
   subscribe = (listener: () => void) => {
@@ -57,7 +58,7 @@ export class LogWriter {
     for (const v of stored) {
       if (!this.confirmed.has(keyOf(v))) {
         const old = ws?.logs.find((l) => l.goalId === v.goalId && l.date === v.date);
-        this.confirmed.set(keyOf(v), { ...v, value: old?.value ?? 0 });
+        this.confirmed.set(keyOf(v), { ...v, value: old?.value ?? 0, failed: old?.failed });
       }
     }
     const finished = new Promise<void>((resolve) => this.queue.push({ changes: stored, resolve }));
@@ -89,18 +90,18 @@ export class LogWriter {
     this.confirmed.clear();
     this.running = false;
     this.notify({ pending: false });
-    void this.qc.invalidateQueries({ queryKey: qk.workspace(this.uid) });
+    if (this.refreshAfterWrite) void this.qc.invalidateQueries({ queryKey: qk.workspace(this.uid) });
     if (saved) this.onSaved();
   }
 }
 
 const writers = new WeakMap<QueryClient, Map<string, LogWriter>>();
 
-export function getLogWriter(qc: QueryClient, uid: string, write: Write, onSaved: () => void): LogWriter {
+export function getLogWriter(qc: QueryClient, uid: string, write: Write, onSaved: () => void, refreshAfterWrite = true): LogWriter {
   let byUser = writers.get(qc);
   if (!byUser) { byUser = new Map(); writers.set(qc, byUser); }
   let writer = byUser.get(uid);
-  if (!writer) { writer = new LogWriter(qc, uid, write, onSaved); byUser.set(uid, writer); }
+  if (!writer) { writer = new LogWriter(qc, uid, write, onSaved, refreshAfterWrite); byUser.set(uid, writer); }
   return writer;
 }
 

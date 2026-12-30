@@ -13,7 +13,7 @@ export function useOptimisticLog(uid: string | undefined) {
   const writer = getLogWriter(qc, uid ?? 'anon', (changes) => Platform.OS === 'web'
     ? queueLogs(uid!, changes, qc) : upsertLogs(changes), () => {
     if (uid && Platform.OS !== 'web') void syncGamificationSafe(uid, qc);
-  });
+  }, Platform.OS !== 'web');
   const state = useSyncExternalStore(writer.subscribe, writer.getSnapshot, writer.getSnapshot);
   const logValues = (changes: LogInput[]) => uid ? writer.enqueue(changes) : Promise.resolve();
   const logValue = (goalId: string, date: string, value: number) => logValues([{ goalId, date, value }]);

@@ -31,7 +31,7 @@ export async function upsertLog(goalId: string, date: string, value: number): Pr
 export async function upsertLogs(changes: DailyLog[]): Promise<void> {
   if (!changes.length) return;
   const { error } = await supabase.from('daily_logs').upsert(
-    changes.map(({ goalId, date, value }) => ({ goal_id: goalId, date, value })),
+    changes.map(({ goalId, date, value, failed }) => ({ goal_id: goalId, date, value, failed: !!failed })),
     { onConflict: 'goal_id,date' },
   );
   if (error) throw error;

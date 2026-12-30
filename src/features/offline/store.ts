@@ -13,6 +13,7 @@ export type OfflineOperation =
 
 export interface OfflineRecord {
   updatedAt?: number;
+  workspaceVersion?: number;
   workspace: Workspace | null;
   profile: Profile | null;
   operations: OfflineOperation[];
@@ -55,7 +56,8 @@ function latestRecord(primary: OfflineRecord | undefined, uid: string): OfflineR
 }
 
 function stamp(record: OfflineRecord, previous: OfflineRecord): OfflineRecord {
-  return { ...record, updatedAt: Math.max(Date.now(), (previous.updatedAt ?? 0) + 1) };
+  const version = previous.workspaceVersion ?? 0;
+  return { ...record, workspaceVersion: record.workspace === previous.workspace ? version : version + 1, updatedAt: Math.max(Date.now(), (previous.updatedAt ?? 0) + 1) };
 }
 
 function writeBackup(uid: string, record: OfflineRecord): void {

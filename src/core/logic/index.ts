@@ -58,6 +58,7 @@ export interface Goal {
 export interface DailyLog {
   goalId: string;
   date: string; // 'YYYY-MM-DD'
+  failed?: boolean;
   value: number;
 }
 
@@ -195,7 +196,7 @@ export function goalsForScope(goals: Goal[], tf: Timeframe, refDate: string): Go
 function sumInRange(goalId: string, logs: DailyLog[], start: string, end: string | null): number {
   let s = 0;
   for (const l of logs) if (l.goalId === goalId && l.date >= start && (end == null || l.date <= end)) s += l.value;
-  return s;
+  return Number(s.toPrecision(15));
 }
 
 // ---------- ВЗВЕШЕННЫЙ ПРОГРЕСС ГРУППЫ ----------
@@ -292,6 +293,13 @@ export function computeTaskRings(tasks: Goal[], logs: DailyLog[], refDate: strin
 }
 
 // ---------- ПРОГРЕСС ОТДЕЛЬНОЙ ЦЕЛИ (для плашки + / −) ----------
+/** Явная отметка о невыполнении действует только в своём периоде. */
+export function failedLog(goal: Goal, logs: DailyLog[], date: string): DailyLog | undefined {
+  if (goal.kind !== 'goal' || goal.mode === 'cumulative') return undefined;
+  const { start, end } = periodRange(goal.timeframe, date);
+  return logs.find((log) => log.goalId === goal.id && log.failed && log.date >= start && log.date <= end);
+}
+
 /** Накоплено по цели за её период относительно опорной даты. */
 export function goalCurrent(goal: Goal, logs: DailyLog[], refDate: string): number {
   if (goal.mode === 'cumulative') {
@@ -380,23 +388,27 @@ export function redistributeWeights(remaining: number[], freed: number): number[
 export function computeStreaks(
   activeDates: string[],
   today: string = todayISO(),
+  restDays?: ReadonlySet<string>,
 ): { current: number; best: number } {
-  const set = new Set(activeDates);
+  const set = new Set(activeDates.filter((date) => !restDays?.has(date)));
   const sorted = [...set].sort();
   let best = 0,
     run = 0;
   let prev: string | null = null;
   for (const d of sorted) {
-    run = prev && daysBetween(prev, d) === 1 ? run + 1 : 1;
+    let previous = addDays(d, -1);
+    while (restDays?.has(previous)) previous = addDays(previous, -1);
+    run = prev === previous ? run + 1 : 1;
     best = Math.max(best, run);
     prev = d;
   }
   let cursor = set.has(today) ? today : addDays(today, -1);
-  if (!set.has(cursor)) return { current: 0, best };
+  while (restDays?.has(cursor)) cursor = addDays(cursor, -1);
   let current = 0;
   while (set.has(cursor)) {
     current++;
     cursor = addDays(cursor, -1);
+    while (restDays?.has(cursor)) cursor = addDays(cursor, -1);
   }
   return { current, best };
 }
