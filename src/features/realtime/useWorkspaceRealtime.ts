@@ -3,7 +3,13 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 
 import { createWorkspaceRealtimeClient } from '../../core/data/supabase';
+import { todayISO } from '../../core/logic';
+import type { Workspace } from '../queries';
 import { qk } from '../../core/query';
+import { applyLog } from '../calendar/log-cache';
+import { overlayPendingLogs } from '../calendar/log-writer';
+import { overlayOperations } from '../offline/sync';
+import { updateOffline } from '../offline/store';
 import { subscribeToWorkspace } from './workspace-realtime';
 
 export function useWorkspaceRealtime(uid: string | undefined) {
@@ -17,6 +23,29 @@ export function useWorkspaceRealtime(uid: string | undefined) {
       void qc.invalidateQueries({ queryKey: qk.recoveries(uid) });
       void qc.invalidateQueries({ queryKey: qk.medals(uid) });
     };
-    return subscribeToWorkspace(client, uid, refresh);
+    let stopped = false;
+    const unsubscribe = subscribeToWorkspace(client, uid, refresh, (row) => {
+      const { goal_id: goalId, date } = row;
+      const value = Number(row.value);
+      if (typeof goalId !== 'string' || typeof date !== 'string' || !Number.isFinite(value)) return refresh();
+      const change = { goalId, date, value, failed: row.failed === true };
+      void updateOffline<Workspace | false | null>(uid, (record) => {
+        const ws = record.workspace;
+        if (!ws?.goals.some((goal) => goal.id === goalId)) return [record, null];
+        const old = ws.logs.find((log) => log.goalId === goalId && log.date === date);
+        if (old?.value === value && !!old.failed === change.failed) return [record, false];
+        const workspace = applyLog(ws, change);
+        return [{ ...record, workspace }, overlayOperations(workspace, record.operations)];
+      }).then((snapshot) => {
+        if (stopped || snapshot === false) return;
+        if (!snapshot) return refresh();
+        qc.setQueryData(qk.workspace(uid), overlayPendingLogs(qc, uid, snapshot));
+        if (date < todayISO()) {
+          void qc.invalidateQueries({ queryKey: qk.recoveries(uid) });
+          void qc.invalidateQueries({ queryKey: qk.medals(uid) });
+        }
+      }).catch(() => { if (!stopped) refresh(); });
+    });
+    return () => { stopped = true; unsubscribe(); };
   }, [uid, qc]);
 }

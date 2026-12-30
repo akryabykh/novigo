@@ -36,7 +36,7 @@ export function handler(env, request = fetch, now = () => new Date()) {
   async function readPages(table, filter) {
     const rows = [];
     for (let offset = 0; ; offset += pageSize) {
-      const entries = await db(table, { ...filter, order: 'id.asc', limit: pageSize, offset });
+      const entries = await db(table, { ...filter, order: table === 'rest_days' ? 'day.asc' : 'id.asc', limit: pageSize, offset });
       rows.push(...entries);
       if (entries.length < pageSize) return rows;
     }

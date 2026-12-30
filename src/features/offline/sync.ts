@@ -32,8 +32,8 @@ export function applyOperation(workspace: Workspace, op: OfflineOperation): Work
     const logs = [...workspace.logs];
     for (const change of op.changes) {
       const index = logs.findIndex((x) => x.goalId === change.goalId && x.date === change.date);
-      if (index < 0) logs.push({ goalId: change.goalId, date: change.date, value: change.value });
-      else logs[index] = { ...logs[index], value: change.value };
+      if (index < 0) logs.push({ goalId: change.goalId, date: change.date, value: change.value, failed: change.failed });
+      else logs[index] = { ...logs[index], value: change.value, failed: change.failed };
     }
     return { ...workspace, logs };
   }
@@ -84,10 +84,16 @@ export async function loadOfflineWorkspace(uid: string, qc: QueryClient): Promis
   if (!isOnline() && stored.workspace) return overlayOperations(stored.workspace, stored.operations);
   try {
     if (stored.operations.length) await synchronize(uid, qc);
+    const version = (await readOffline(uid)).workspaceVersion;
     const remote = await fetchRemoteWorkspace(uid);
-    await updateOffline(uid, (record) => [{ ...record, workspace: remote, error: null }, undefined]);
-    const latest = await readOffline(uid);
-    return overlayOperations(remote, latest.operations);
+    // Don't roll back a local write acknowledged while this read was in flight.
+    return await updateOffline(uid, (record) => {
+      if (version !== record.workspaceVersion && record.workspace) {
+        return [record, overlayOperations(record.workspace, record.operations)];
+      }
+      return [{ ...record, workspace: remote, error: record.conflictId ? record.error : null },
+        overlayOperations(remote, record.operations)];
+    });
   } catch (error) {
     if (stored.workspace) {
       await updateOffline(uid, (record) => [{ ...record,
@@ -204,20 +210,73 @@ async function send(op: OfflineOperation): Promise<number | { source: number; de
   return Number(data);
 }
 
+const requested = new Set<string>();
+const rewardTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const rewardsRunning = new Set<string>();
+
+function scheduleRewards(uid: string, qc: QueryClient) {
+  clearTimeout(rewardTimers.get(uid));
+  rewardTimers.set(uid, setTimeout(async () => {
+    rewardTimers.delete(uid);
+    if (rewardsRunning.has(uid)) return scheduleRewards(uid, qc);
+    rewardsRunning.add(uid);
+    try {
+      const { workspace } = await readOffline(uid);
+      await syncGamification(uid, workspace ?? undefined);
+      void qc.invalidateQueries({ queryKey: qk.profile(uid) });
+    } catch { /* Rewards are independent of log delivery. */ }
+    finally { rewardsRunning.delete(uid); }
+  }, 600));
+}
+
+type LogOperation = Extract<OfflineOperation, { type: 'logs' }>;
+
+async function sendLogBatch(ops: LogOperation[]) {
+  // Retain each operation's idempotency receipt. Replay individually on conflict.
+  const { error } = await supabase.rpc('apply_log_batch', { p_operations: ops });
+  if (!error) return true;
+  if (error.message.includes('offline_conflict') || error.code === 'PGRST202') return false;
+  throw error;
+}
+
 export function synchronize(uid: string, qc: QueryClient): Promise<void> {
   if (!isOnline()) return Promise.resolve();
-  if (active.has(uid)) return active.get(uid)!;
+  const running = active.get(uid);
+  if (running) {
+    requested.add(uid);
+    return running;
+  }
   const work = (async () => {
+    let refresh = false;
+    let singleOnly = false;
     let saved = false;
     while (true) {
+      requested.delete(uid);
       const state = await readOffline(uid);
-      if (state.conflictId || !state.operations.length || !isOnline()) break;
+      if (state.conflictId || !isOnline()) break;
+      if (!state.operations.length) {
+        if (requested.has(uid)) continue;
+        break;
+      }
       const op = state.operations[0];
       try {
-        const revision = await send(op);
+        const batch: LogOperation[] = [];
+        for (const item of state.operations) {
+          if (singleOnly || item.type !== 'logs' || batch.length >= 32) break;
+          batch.push(item);
+        }
+        if (batch.length > 1 && !await sendLogBatch(batch)) {
+          singleOnly = true;
+          continue;
+        }
+        const revision = batch.length > 1 ? null : await send(op);
+        const sent = batch.length > 1 ? batch : [op];
+        const ids = new Set(sent.map((item) => item.id));
+        if (op.type !== 'logs') refresh = true;
         await updateOffline(uid, (record) => {
-          const next = record.operations.filter((x) => x.id !== op.id);
-          const workspace = record.workspace && applyOperation(record.workspace, op);
+          const next = record.operations.filter((x) => !ids.has(x.id));
+          const workspace = record.workspace && overlayOperations(record.workspace, sent.filter((item) =>
+            record.operations.some((queued) => queued.id === item.id)));
           if (workspace && op.type === 'horizon' && typeof revision === 'number') {
             const key = revisionKey(op.kind, op.timeframe);
             workspace.revisions = { ...workspace.revisions, [key]: revision };
@@ -257,21 +316,14 @@ export function synchronize(uid: string, qc: QueryClient): Promise<void> {
         break;
       }
     }
-    if (saved) {
-      try {
-        const remote = await fetchRemoteWorkspace(uid);
-        await updateOffline(uid, (record) => [{ ...record, workspace: remote }, undefined]);
-        const state = await readOffline(uid);
-        qc.setQueryData(qk.workspace(uid), overlayOperations(remote, state.operations));
-      } catch { /* durable local snapshot is still available; refresh on next connection */ }
-      try {
-        await syncGamification(uid);
-        void qc.invalidateQueries({ queryKey: qk.profile(uid) });
-      } catch { /* progress was saved independently of rewards */ }
-    }
+    if (saved) scheduleRewards(uid, qc);
+    if (refresh) void qc.invalidateQueries({ queryKey: qk.workspace(uid), exact: true });
   })();
   active.set(uid, work);
-  void work.finally(() => { if (active.get(uid) === work) active.delete(uid); }).catch(() => {});
+  void work.finally(() => {
+    active.delete(uid);
+    if (requested.delete(uid)) void synchronize(uid, qc);
+  }).catch(() => {});
   return work;
 }
 

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
 import type { DailyLog, Goal } from '../../core/domain';
-import { canLogOn, goalCardProgress, goalCurrent, goalMaxOnDate, goalOnDate } from '../../core/logic';
+import { failedLog, canLogOn, goalCardProgress, goalCurrent, goalMaxOnDate, goalOnDate } from '../../core/logic';
 import { Button, Card, CheckIcon, Input, PlusIcon, ProgressRing, Text } from '../../ui/components';
 import { BottomSheet } from '../../ui/components/BottomSheet';
 import { radius, spacing, timeframeColor, timeframeSoft, timeframeSoftDark } from '../../ui/theme';
@@ -23,11 +23,12 @@ function scheduleLabel(goal: Goal): string {
 const formatProgress = (value: number) => value.toLocaleString('ru-RU', { maximumFractionDigits: 6 });
 const round = (value: number) => Number(value.toPrecision(15));
 
-export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, onStop, onRecoverValue, recoveryOpened, recoveriesLeft, recoveryError, busy, readOnly, desktop = false }: {
+export function GoalRow({ goal, logs, date, onSave, onFail, onDelete, onEdit, onFinish, onStop, onRecoverValue, recoveryOpened, recoveriesLeft, recoveryError, busy, readOnly, desktop = false }: {
   goal: Goal;
   logs: DailyLog[];
   date: string;
   onSave?: (goalId: string, dateValue: number) => void;
+  onFail?: () => void;
   onDelete?: () => void;
   onEdit?: () => void;
   onFinish?: () => void;
@@ -50,8 +51,9 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
   const maximum = round(goalMaxOnDate(goal, logs, date));
   const progress = goalCardProgress(goal, logs, date);
   const done = current >= goal.target;
+  const failed = !done && !!failedLog(goal, logs, date);
   const canRecover = !!onRecoverValue && (recoveryOpened || recoveriesLeft !== 0);
-  const writable = (!readOnly && !!onSave) || canRecover;
+  const writable = (!readOnly && !!onSave && !failed) || canRecover;
   const unit = goal.unit ? ` ${goal.unit}` : '';
   const amount = `${formatProgress(current)}/${formatProgress(goal.target)}${unit}`;
   const setValue = async (value: number) => {
@@ -88,9 +90,19 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
             <Text style={{ fontSize: 21 }}>{goal.emoji || '🎯'}</Text>
             <View style={{ flex: 1, gap: 3 }}>
               <Text variant="label" numberOfLines={2} maxFontSizeMultiplier={desktop ? 1.1 : 1.2}>{goal.title}</Text>
-              <Text variant="caption" tone="muted" numberOfLines={1} maxFontSizeMultiplier={desktop ? 1.1 : 1.2}>{scheduleLabel(goal)} · {amount}</Text>
+              <Text variant="caption" tone="muted" numberOfLines={1} maxFontSizeMultiplier={desktop ? 1.1 : 1.2}>{failed ? 'Не выполнено' : scheduleLabel(goal)} · {amount}</Text>
             </View>
           </Pressable>
+          {onFail && !done ? (
+            <Pressable accessibilityRole="button"
+              accessibilityLabel={failed ? `Отменить невыполнение: ${goal.title}` : `Не выполнил: ${goal.title}`}
+              onPress={onFail}
+              style={({ pressed }) => ({ width: 44, height: 44, borderRadius: radius.full,
+                alignItems: 'center', justifyContent: 'center', backgroundColor: failed ? c.danger : c.surfaceAlt,
+                opacity: pressed ? 0.6 : 1 })}>
+              <Text style={{ fontSize: 22, color: failed ? '#fff' : c.danger }}>{failed ? '×' : '−'}</Text>
+            </Pressable>
+          ) : null}
           {done && onFinish ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`Завершить цель: ${goal.title}`}
               onPress={onFinish} disabled={busy} style={({ pressed }) => ({
@@ -121,7 +133,7 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
         </View>
       </Card>
       {draft !== null ? (
-        <BottomSheet title={`${goal.emoji || '🎯'} ${goal.title}`} onClose={close}>
+        <BottomSheet title={`${goal.emoji || '🎯'} ${goal.title}`} onClose={close} desktop={desktop}>
           <View style={{ alignItems: 'center', gap: spacing.sm }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.lg }}>
               {writable ? <DraftStep direction={-1} disabled={draftValue <= 0} onPress={() => stepDraft(-1)} /> : null}
@@ -130,6 +142,8 @@ export function GoalRow({ goal, logs, date, onSave, onDelete, onEdit, onFinish, 
             </View>
             <Text variant="label" tone="muted">{scheduleLabel(goal)} · {draftAmount}</Text>
           </View>
+          {failed && onFail ? <Button title="Отменить отметку «Не выполнил»" variant="secondary"
+            onPress={() => { onFail(); close(); }} /> : null}
           {writable ? <>
             <Input label={goal.timeframe === 'day' ? 'Значение за день' : 'Вклад этого дня'} value={draft}
               onChangeText={setDraft} keyboardType="decimal-pad" />

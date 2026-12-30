@@ -12,10 +12,12 @@ export interface HabitPeriod {
 export function habitHistory(goals: Goal[], logs: DailyLog[], today: string, restDays?: ReadonlySet<string>) {
   const byId = new Map(goals.map((goal) => [goal.id, goal]));
   const values = new Map<string, Map<string, number>>();
+  const failed = new Set<string>();
   for (const log of logs) {
     const goal = byId.get(log.goalId);
     if (!goal || log.date > today || !isActiveOn(goal, log.date)) continue;
     const start = goal.mode === 'cumulative' ? goal.startDate : periodRange(goal.timeframe, log.date).start;
+    if (log.failed) failed.add(goal.id + start);
     const periods = values.get(goal.id) ?? new Map<string, number>();
     periods.set(start, (periods.get(start) ?? 0) + log.value);
     values.set(goal.id, periods);
@@ -44,6 +46,7 @@ export function habitHistory(goals: Goal[], logs: DailyLog[], today: string, res
         const lastActive = last && last < end ? last : end;
         periods.push({ start, end: lastActive, date: lastActive < today ? lastActive : today, progress,
           status: progress === 1 ? 'done'
+            : failed.has(goal.id + start) ? 'missed'
             : goal.closeReason === 'stopped' && goal.closedOn === lastActive && goal.closedOn <= today ? 'stopped'
             : progress > 0 ? 'partial' : lastActive < today ? 'missed' : 'open' });
       }

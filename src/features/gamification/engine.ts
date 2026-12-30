@@ -24,12 +24,13 @@ import { STREAK_ACTIVE_THRESHOLD } from '../../ui/theme';
 export interface Bundle {
   goals: Goal[];
   logs: DailyLog[];
+  restDays?: ReadonlySet<string>;
 }
 
 function sumInRange(goalId: string, logs: DailyLog[], start: string, end: string): number {
   let s = 0;
   for (const l of logs) if (l.goalId === goalId && l.date >= start && l.date <= end) s += l.value;
-  return s;
+  return Number(s.toPrecision(15));
 }
 
 const min = (a: string, b: string): string => (a < b ? a : b);
@@ -49,7 +50,7 @@ function distinct(values: string[]): string[] {
 /** Dates whose day-ring met the active threshold. */
 export function activeDates(b: Bundle, today: string = todayISO()): string[] {
   return historyDates(b, today).filter((d) => {
-    const ring = dayGoalsOn(b.goals, b.logs, d);
+    const ring = dayGoalsOn(b.goals, b.logs, d, b.restDays);
     return ring != null && ring >= STREAK_ACTIVE_THRESHOLD;
   });
 }
@@ -67,7 +68,7 @@ export function computeXp(b: Bundle, today: string = todayISO()): number {
 
   // +10 per day a daily goal hits its target — only within the goal's active window
   for (const g of dayGoals) {
-    for (const d of days) if (isActiveOn(g, d) && sumInRange(g.id, b.logs, d, d) >= g.target) xp += XP.PER_GOAL;
+    for (const d of days) if (!b.restDays?.has(d) && isActiveOn(g, d) && sumInRange(g.id, b.logs, d, d) >= g.target) xp += XP.PER_GOAL;
   }
 
   // +10 per calendar week a weekly goal hits its target (week must overlap the goal's window)
@@ -90,7 +91,7 @@ export function computeXp(b: Bundle, today: string = todayISO()): number {
 
   // +5 per perfect day (day-ring == 100%)
   for (const d of days) {
-    const ring = dayGoalsOn(b.goals, b.logs, d);
+    const ring = dayGoalsOn(b.goals, b.logs, d, b.restDays);
     if (ring != null && ring >= 1) xp += XP.PERFECT_DAY;
   }
 
@@ -107,7 +108,7 @@ export interface ProfileStats {
 export function computeProfileStats(b: Bundle, today: string = todayISO()): ProfileStats {
   const xp = computeXp(b, today);
   const { level } = levelFromXp(xp);
-  const { current, best } = computeStreaks(activeDates(b, today), today);
+  const { current, best } = computeStreaks(activeDates(b, today), today, b.restDays);
   return { xp, level, currentStreak: current, bestStreak: best };
 }
 
@@ -115,17 +116,17 @@ export function detectAchievements(b: Bundle, today: string = todayISO()): Achie
   const codes: AchievementCode[] = [];
   if (b.logs.some((l) => l.value > 0)) codes.push('first_step');
 
-  const { best } = computeStreaks(activeDates(b, today), today);
+  const { best } = computeStreaks(activeDates(b, today), today, b.restDays);
   if (best >= 7) codes.push('week_streak');
 
   const perfectDay = historyDates(b, today).some((d) => {
-    const ring = dayGoalsOn(b.goals, b.logs, d);
+    const ring = dayGoalsOn(b.goals, b.logs, d, b.restDays);
     return ring != null && ring >= 1;
   });
   if (perfectDay) codes.push('perfect_day');
 
   // "session_master" repurposed: current calendar month ring at 100%.
-  if (computeRings(b.goals, b.logs, today).month >= 1) codes.push('session_master');
+  if (computeRings(b.goals, b.logs, today, b.restDays).month >= 1) codes.push('session_master');
 
   return codes;
 }

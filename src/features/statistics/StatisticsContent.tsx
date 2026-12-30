@@ -328,6 +328,13 @@ function HabitStatistics({ today, first, goals, logs, firstGoal, desktop, restDa
 function WeekTable({ goals, logs, week, today, restDays }: { restDays: ReadonlySet<string>; goals: Goal[]; logs: DailyLog[]; week: string; today: string }) {
   const c = useColors();
   const dates = enumerateDates(startOfWeek(week), endOfWeek(week));
+  const progressFailed = new Map<string, string>();
+  const byId = new Map(goals.map((goal) => [goal.id, goal]));
+  for (const log of logs) {
+    if (!log.failed) continue;
+    const goal = byId.get(log.goalId);
+    if (goal) progressFailed.set(goal.id + periodRange(goal.timeframe, log.date).start, log.date);
+  }
   const entries = new Map(logs.map((log) => [`${log.goalId}:${log.date}`, log.value]));
   return <Card style={{ gap: spacing.md }}>
     <View style={{ flexDirection: 'row', gap: 3 }}>
@@ -342,14 +349,16 @@ function WeekTable({ goals, logs, week, today, restDays }: { restDays: ReadonlyS
         const planned = date <= today && scheduled;
         const active = enumerateDates(periodRange(goal.timeframe, date).start, date);
         const total = Number(active.reduce((sum, day) => sum + (entries.get(`${goal.id}:${day}`) ?? 0), 0).toPrecision(15));
+        const failedOn = progressFailed.get(goal.id + periodRange(goal.timeframe, date).start);
+        const failed = planned && failedOn && date >= failedOn;
         const progress = !planned ? 0 : goal.mode === 'cumulative'
           ? goalCardProgress(goal, logs, date) : Math.min(1, total / goal.target);
         return <View key={date} style={{ flex: 1, alignItems: 'center' }}
-          accessible accessibilityLabel={`${goal.title}, ${shortDate(date)}, ${off ? 'выходной' : planned ? pct(progress) : scheduled ? 'запланировано' : 'вне расписания'}`}>
+          accessible accessibilityLabel={`${goal.title}, ${shortDate(date)}, ${off ? 'выходной' : failed ? 'не выполнено' : planned ? pct(progress) : scheduled ? 'запланировано' : 'вне расписания'}`}>
           <View style={{ width: 20, height: 20, borderRadius: radius.full, alignItems: 'center',
             justifyContent: 'center', backgroundColor: !planned ? c.surfaceAlt : progress === 1 ? c.accent : c.accentSoft }}>
-            <Text variant="caption" style={{ color: progress === 1 ? c.onAccent : planned ? c.accentStrong : c.textMuted }}>
-              {!planned ? '–' : progress === 1 ? '✓' : progress ? '◐' : '○'}
+            <Text variant="caption" style={{ color: failed ? c.danger : progress === 1 ? c.onAccent : planned ? c.accentStrong : c.textMuted }}>
+              {!planned ? '–' : failed ? '×' : progress === 1 ? '✓' : progress ? '◐' : '○'}
             </Text>
           </View>
         </View>;

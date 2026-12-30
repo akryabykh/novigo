@@ -9,6 +9,15 @@ export interface IconProps {
 
 const base = (size: number) => ({ width: size, height: size, viewBox: '0 0 24 24' });
 
+export function SearchIcon({ size = 24, color = '#000', strokeWidth = 2 }: IconProps) {
+  return (
+    <Svg {...base(size)} fill="none">
+      <Circle cx="10.5" cy="10.5" r="7" stroke={color} strokeWidth={strokeWidth} />
+      <Line x1="16" y1="16" x2="21" y2="21" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
 export function HomeIcon({ size = 24, color = '#000', strokeWidth = 2 }: IconProps) {
   return (
     <Svg {...base(size)} fill="none">

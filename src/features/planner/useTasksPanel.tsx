@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 
 import type { Goal, TaskPriority, TaskTag, Timeframe } from '../../core/domain';
 import {
@@ -20,10 +20,11 @@ import { TaskActions, type TaskActionAnchor } from '../goals/TaskActions';
 import { copyTaskIntoPeriod, createTaskInPeriod, isTaskDone, openTaskCounts, taskLogChanges } from '../goals/task-row-logic';
 import { TaskDragHandle } from '../goals/TaskDragHandle';
 import { isRecoveryOpened, recoveryPeriod } from '../goals/task-recovery';
+import { TaskList } from '../goals/TaskList';
 import { TaskRow } from '../goals/TaskRow';
 import { filterTasksByTag, TASK_TAGS } from '../goals/task-tags';
 import { useMoveTask, useSaveGoals, useSetRestDay, useWorkspace, useRestorePrevious, useRecoveryLimits, type GoalUpdate } from '../queries';
-import { Button, Card, EmptyState, PlusIcon, ProgressBar, Skeleton, Text } from '../../ui/components';
+import { Card, EmptyState, PlusIcon, SearchIcon, ProgressBar, Skeleton, Text } from '../../ui/components';
 import { confirmAction } from '../../ui/confirm';
 import { radius, spacing, timeframeColor, timeframeLabel } from '../../ui/theme';
 import { useColors } from '../../ui/theme-provider';
@@ -39,6 +40,7 @@ function equalizeTasks(siblings: Goal[]): GoalUpdate[] {
 
 export function useTasksPanel(cal: Calendar, desktop = false) {
   const c = useColors();
+  const { width } = useWindowDimensions();
   const { user } = useAuth();
   const uid = user?.id;
   const { today, scope, refDate } = cal;
@@ -54,6 +56,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   const restoreTask = useRestorePrevious(uid, today);
   const recoveryLimits = useRecoveryLimits(uid, today);
 
+  const [listOpen, setListOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [actionAnchor, setActionAnchor] = useState<TaskActionAnchor>();
   const [selectedTask, setSelectedTask] = useState<Goal | null>(null);
@@ -215,6 +218,14 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
             <Text variant="heading" style={{ flex: 1 }}>
               Задачи · {timeframeLabel[scope].toLowerCase()}
             </Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Список и поиск задач"
+              onPress={() => setListOpen(true)}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+                height: desktop ? 34 : 36, minWidth: 36, paddingHorizontal: spacing.sm, gap: spacing.xs,
+                backgroundColor: c.surfaceAlt, borderRadius: radius.md, opacity: pressed ? 0.65 : 1 })}>
+              <SearchIcon size={19} color={c.accent} />
+              {desktop ? <Text variant="label" tone="accent">Список</Text> : null}
+            </Pressable>
             {(desktop || hasAnyTasks) && !isRestDay ? (
               <Pressable
                 disabled={!canAdd}
@@ -233,9 +244,7 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
                   opacity: !canAdd ? 0.45 : pressed ? 0.7 : 1,
                 })}>
                 <PlusIcon size={16} color={c.accent} strokeWidth={2.2} />
-                <Text variant="label" tone="accent">
-                  Добавить
-                </Text>
+                {width >= 375 ? <Text variant="label" tone="accent">Добавить</Text> : null}
               </Pressable>
             ) : null}
           </View>
@@ -275,21 +284,14 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
             </View>
           ) : null}
 
-          {scope === 'day' && selectedTasks.length === 0 && refDate >= today ? (
-            isRestDay ? <Card style={{ gap: spacing.sm }}>
-              <Text variant="heading">🌿 Выходной</Text>
-              <Text variant="caption" tone="muted">Выходной для задач и дневных целей. Серии сохранятся.</Text>
-              <Button title="Отменить выходной" variant="secondary" size="md" loading={restDay.isPending}
-                onPress={() => restDay.mutate({ day: refDate, enabled: false })} />
-            </Card> : <Button title="Сделать выходным" variant="secondary" size="md" fullWidth={!desktop}
-              loading={restDay.isPending} onPress={() => restDay.mutate({ day: refDate, enabled: true })} />
-          ) : isRestDay ? <Card>
-            <Text variant="heading">🌿 Выходной</Text>
-            <Text variant="caption" tone="muted">Этот день уже закрыт. Серия сохранена.</Text>
-          </Card> : null}
           {restDay.isError ? <Text variant="caption" tone="danger">{restDay.error.message}</Text> : null}
 
-          {isRestDay ? null : !hasAnyTasks ? (
+          {isRestDay ? <Card style={{ gap: spacing.sm }}>
+            <Text variant="heading">🌿 Выходной</Text>
+            <Text variant="caption" tone="muted">{refDate >= today
+              ? 'Чтобы отменить выходной, нажми «Выходной» рядом с датой.'
+              : 'Этот день не прерывает серию.'}</Text>
+          </Card> : !hasAnyTasks ? (
             <EmptyState
               emoji="✅"
               title="Задач пока нет"
@@ -342,6 +344,15 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
             </View>
           )}
           {desktop ? taskForm : null}
+          {listOpen ? <TaskList tasks={tasks} logs={logs} today={today} desktop={desktop}
+            onClose={() => setListOpen(false)} onOpen={(task) => {
+              setListOpen(false);
+              setTagFilter('all');
+              setActionAnchor(undefined);
+              const range = periodRange(task.timeframe, task.startDate);
+              showPeriod(task.timeframe, range.start <= today && today <= range.end ? today : task.startDate);
+              setSelectedTask(task);
+            }} /> : null}
           {selectedTask ? (
             <TaskActions key={selectedTask.id} task={selectedTask} refDate={refDate} today={today} desktop={desktop} anchor={actionAnchor}
               locked={!isPeriodEditable(selectedTask.timeframe, refDate)}
@@ -372,10 +383,12 @@ export function useTasksPanel(cal: Calendar, desktop = false) {
   return {
     goalListOffset: desktop && orderedTasks.length > 0 && filterHeight > 0 ? filterHeight + spacing.md : 0,
     content, rings, daysWithProgress, isError, refetch, isRefetching,
-    navigationDisabled: editing || !!selectedTask || saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending || restDay.isPending || restoreTask.isPending,
+    navigationDisabled: listOpen || editing || !!selectedTask || saveGoals.isPending || copyTask.isPending || copyTomorrow.isPending || moveTask.isPending || restDay.isPending || restoreTask.isPending,
     onSelectScope: (period: typeof scope) => { cal.setScope(period); setEditing(false); },
     saveError: restoreTask.isError && !selectedTask ? restoreTask.error.message : saveGoals.isError && !editing ? saveGoals.error.message : saveError ? 'Не удалось сохранить отметку. Проверь соединение и повтори.' : null,
     onDismissError: () => { clearSaveError(); saveGoals.reset(); restoreTask.reset(); },
+    restControl: { hasTasks: !!selectedTasks.length, pending: restDay.isPending,
+      toggle: () => restDay.mutateAsync({ day: refDate, enabled: !isRestDay }) },
     emptyRings, pendingTaskCounts, restDays: new Set(ws?.restDays ?? []),
   };
 }

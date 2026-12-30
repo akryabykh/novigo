@@ -6,6 +6,8 @@ import {
   canLogOn,
   computeRings,
   goalCurrent,
+  failedLog,
+  goalOnDate,
   goalsForScope,
   isActiveOn,
   isHabitScheduledOn,
@@ -38,7 +40,7 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
   const { today, scope, refDate } = cal;
 
   const { data: ws, isLoading, isError, refetch, isRefetching } = useWorkspace(uid);
-  const { logValue, isSaving: savingLog, saveError, clearSaveError } = useOptimisticLog(uid);
+  const { logValue, logValues, isSaving: savingLog, saveError, clearSaveError } = useOptimisticLog(uid);
   const saveGoals = useSaveGoals(uid, 'goal', scope, refDate);
   const restoreGoal = useRestorePrevious(uid, today);
   const recoveryLimits = useRecoveryLimits(uid, today);
@@ -74,8 +76,8 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
     isHabitScheduledOn(goal, refDate) || goalCurrent(goal, logs, refDate) > 0);
   // completed goals sink to the bottom (stable within groups)
   const orderedGoals = visibleGoals.sort((a, b) => {
-    const da = goalCurrent(a, logs, refDate) >= a.target ? 1 : 0;
-    const db = goalCurrent(b, logs, refDate) >= b.target ? 1 : 0;
+    const da = goalCurrent(a, logs, refDate) >= a.target || failedLog(a, logs, refDate) ? 1 : 0;
+    const db = goalCurrent(b, logs, refDate) >= b.target || failedLog(b, logs, refDate) ? 1 : 0;
     return da - db;
   });
   const writable = (g: Goal) => canLogOn(g, refDate, today);
@@ -226,9 +228,6 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
             <Text variant="heading">🌿 Выходной</Text>
             <Text variant="caption" tone="muted">Дневные цели пропущены без потери серии и прогресса.</Text>
           </Card> : null}
-          {!desktop && canRest ? <Button title={isRestDay ? 'Отменить выходной' : 'Сделать выходным'}
-            variant="secondary" size="md" loading={restDay.isPending}
-            onPress={() => restDay.mutate({ day: refDate, enabled: !isRestDay })} /> : null}
           {restDay.isError ? <Text tone="danger">{restDay.error.message}</Text> : null}
           {!isRestDay && (desktop || visibleGoals.length > 0) ? (
             <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'center' }}>
@@ -259,6 +258,11 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
                   date={refDate}
                   readOnly={!writable(g)}
                   onSave={writable(g) ? (id, v) => logValue(id, refDate, v) : undefined}
+                  onFail={writable(g) && g.mode !== 'cumulative' ? () => {
+                    const marked = failedLog(g, logs, refDate);
+                    const date = marked?.date ?? refDate;
+                    void logValues([{ goalId: g.id, date, value: goalOnDate(g, logs, date), failed: !marked }]);
+                  } : undefined}
                   onEdit={() => openEdit(g.id)}
                   onFinish={g.mode === 'cumulative' && refDate === today ? () => { void closeGoal(g, 'completed'); } : undefined}
                   onStop={refDate === today && isActiveOn(g, today) ? () => { void closeGoal(g, 'stopped'); } : undefined}
@@ -307,6 +311,8 @@ export function useGoalsPanel(cal: Calendar, desktop = false, listOffset = 0) {
     </>
   );
   return {
+    restControl: { hasTasks: !canRest, pending: restDay.isPending,
+      toggle: () => restDay.mutateAsync({ day: refDate, enabled: !isRestDay }) },
     content, rings, daysWithProgress, restDays, emptyRings: { day: restDays.has(refDate), week: false, month: false }, isError, refetch, isRefetching,
     navigationDisabled: restDay.isPending || editing || saveGoals.isPending || restoreGoal.isPending,
     onSelectScope: (period: typeof scope) => { cal.setScope(period); closeEditor(); },

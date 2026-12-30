@@ -37,6 +37,7 @@ export interface DailyLogRow {
   goal_id: string;
   date: string;
   value: number | string;
+  failed?: boolean;
 }
 export interface AchievementRow {
   id: string;
@@ -83,6 +84,7 @@ export const toDailyLog = (r: DailyLogRow): DailyLog => ({
   goalId: r.goal_id,
   date: r.date,
   value: num(r.value),
+  ...(r.failed ? { failed: true } : {}),
 });
 
 export const toAchievement = (r: AchievementRow): Achievement => ({

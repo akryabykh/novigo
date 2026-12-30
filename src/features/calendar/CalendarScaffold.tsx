@@ -8,7 +8,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { Timeframe } from '../../core/domain';
 import { type Rings } from '../../core/logic';
-import { EmptyState, ProgressRing, Text } from '../../ui/components';
+import { BottomSheet } from '../../ui/components/BottomSheet';
+import { Button, EmptyState, ProgressRing, Text } from '../../ui/components';
 import { radius, spacing, timeframeColor, timeframeLabel, typography } from '../../ui/theme';
 import { useColors } from '../../ui/theme-provider';
 import { periodTitle } from './format';
@@ -29,6 +30,7 @@ export function CalendarScaffold({
   pendingTaskCounts,
   daysWithProgress,
   restDays,
+  restControl,
   onSelectScope,
   navigationDisabled = false,
   isError,
@@ -45,6 +47,7 @@ export function CalendarScaffold({
   pendingTaskCounts?: Record<Timeframe, number>;
   daysWithProgress: Set<string>;
   restDays?: Set<string>;
+  restControl?: { hasTasks: boolean; pending: boolean; toggle: () => Promise<void> };
   onSelectScope: (tf: Timeframe) => void;
   navigationDisabled?: boolean;
   isError: boolean;
@@ -70,6 +73,8 @@ export function CalendarScaffold({
     ? Math.max(spacing.md, Math.ceil(countCenter + verticalGap - ringRadius))
     : spacing.md;
   const { today, scope, refDate, setRefDate, stepPeriod } = cal;
+  const [restDate, setRestDate] = useState<string>();
+  const off = restDays?.has(refDate);
   const [wheelReset, setWheelReset] = useState(0);
   const showToday = scope !== 'day' || refDate !== today;
   const goToday = () => {
@@ -112,7 +117,30 @@ export function CalendarScaffold({
               {/* period navigator */}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <NavArrow disabled={navigationDisabled} label="‹" description="Предыдущий период" onPress={() => stepPeriod(-1)} />
-                <Text variant="heading" style={{ textAlign: 'center', flex: 1, paddingHorizontal: spacing.xs }}>{periodTitle(scope, refDate, today)}</Text>
+                <View style={{ flex: 1, flexDirection: width < 375 ? 'column' : 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm }}>
+                  <Text variant="heading" style={{ textAlign: 'center', flexShrink: 1 }}>{periodTitle(scope, refDate, today)}</Text>
+                  {scope === 'day' && restControl ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel={off ? 'Выходной' : 'Настроить выходной'}
+                      accessibilityState={{ selected: !!off }} onPress={() => setRestDate(refDate)} disabled={navigationDisabled}
+                      style={{ minWidth: 40, minHeight: 40, borderRadius: radius.md, alignItems: 'center',
+                        justifyContent: 'center', flexDirection: 'row', paddingHorizontal: spacing.sm,
+                        backgroundColor: off ? c.accentSoft : c.surfaceAlt }}>
+                      <Text variant="label" tone={off ? 'accent' : 'muted'}>🌿 Выходной</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                {restDate === refDate && scope === 'day' && restControl ? (
+                  <BottomSheet title={periodTitle('day', refDate, today)} desktop={desktop} onClose={() => setRestDate(undefined)}>
+                    <Text>{off ? 'Выходной для дневных задач и целей. Серии сохраняются.' :
+                      'В выходной дневные цели можно пропустить без потери серии. Задачи и цели на неделю и месяц останутся в плане.'}</Text>
+                    {refDate < today ? <Text tone="muted">День уже завершён. Изменить выходной можно на сегодня или будущую дату.</Text>
+                      : !off && restControl.hasTasks ? <Text tone="muted">На эту дату есть дневные задачи. Сначала перенеси их на другой день.</Text>
+                      : <Button title={off ? 'Отменить выходной' : 'Сделать выходным'} loading={restControl.pending}
+                        disabled={restControl.pending} onPress={() => {
+                          void restControl.toggle().finally(() => setRestDate(undefined)).catch(() => {});
+                        }} />}
+                  </BottomSheet>
+                ) : null}
                 <NavArrow disabled={navigationDisabled} label="›" description="Следующий период" onPress={() => stepPeriod(1)} />
               </View>
 
